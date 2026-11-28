@@ -155,6 +155,104 @@ fn refinement_nominal_packed_context_matches_general(){
         }
     }
 }
+// Rolling contexts for one nominal refinement row. Previous target row
+// and reference rows are immutable during this row; left is the last
+// reconstructed bit (including implicit prediction).
+#[cfg(test)]
+struct RollingContext{t:usize,top:usize,mid:usize,bottom:usize,left:usize,rx:i128,ry:i128,y:i128}
+#[cfg(test)]
+impl RollingContext{
+    fn new(dst:&Bitmap,src:&Bitmap,y:u32,dx:i64,dy:i64)->Self{
+        let y=i128::from(y);let rx=-i128::from(dx);let ry=y-i128::from(dy);
+        Self{t:three(dst,0,y-1),top:three(src,rx,ry-1),mid:three(src,rx,ry),
+            bottom:three(src,rx,ry+1),left:0,rx,ry,y}
+    }
+    #[inline]
+    fn context(&self,template:Template)->usize{
+        let t=(self.t<<1)|self.left;
+        match template{
+            Template::T0=>(t<<9)|(self.top<<6)|(self.mid<<3)|self.bottom,
+            Template::T1=>(t<<6)|(((self.top>>1)&1)<<5)|(self.mid<<2)|(self.bottom&3),
+        }
+    }
+    #[inline]
+    fn advance(&mut self,dst:&Bitmap,src:&Bitmap,x:u32,bit:bool){
+        let next=i128::from(x)+2;
+        let r=self.rx+2;
+        self.t=((self.t<<1)&7)|usize::from(sample(dst,next,self.y-1));
+        self.top=((self.top<<1)&7)|usize::from(sample(src,r,self.ry-1));
+        self.mid=((self.mid<<1)&7)|usize::from(sample(src,r,self.ry));
+        self.bottom=((self.bottom<<1)&7)|usize::from(sample(src,r,self.ry+1));
+        self.left=usize::from(bit);self.rx+=1;
+    }
+}
+#[cfg(test)]
+#[test]
+fn refinement_rolling_context_matches_general(){
+    for w in [1u32,7,8,9,17,33]{
+        let mut dst=Bitmap::new(w,5,false).unwrap();
+        let mut src=Bitmap::new(w+2,7,false).unwrap();
+        for y in 0..7{for x in 0..w+2{src.set(x,y,(x*7+y*11)%9<4).unwrap();}}
+        for template in [Template::T0,Template::T1]{
+            let n=Neighborhood::nominal(template);
+            for dx in [i64::MIN,-3,0,1,i64::MAX]{
+                for dy in [i64::MIN,-1,0,2,i64::MAX]{
+                    for y in 0..5{
+                        let mut roll=RollingContext::new(&dst,&src,y,dx,dy);
+                        for x in 0..w{
+                            assert_eq!(roll.context(template),n.context(&dst,&src,x,y,dx,dy).unwrap());
+                            let bit=(x*13+y*7)%5<2;
+                            dst.set(x,y,bit).unwrap();
+                            roll.advance(&dst,&src,x,bit);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn refinement_context_paired_performance(){
+    if std::env::var_os("RPCORE_REFINEMENT_BENCH").is_none(){return;}
+    use std::{hint::black_box,time::Instant};
+    let (w,h)=(1024u32,512u32);
+    let mut dst=Bitmap::new(w,h,false).unwrap();
+    let mut src=Bitmap::new(w+2,h+2,false).unwrap();
+    for y in 0..h{for x in 0..w{dst.set(x,y,(x*13+y*7)%5<2).unwrap();}}
+    for y in 0..h+2{for x in 0..w+2{src.set(x,y,(x*7+y*11)%9<4).unwrap();}}
+    for template in [Template::T0,Template::T1]{
+        let n=Neighborhood::nominal(template);
+        let run=|mode:u8|{
+            let start=Instant::now();let mut hash=0u64;
+            for y in 0..h{
+                let mut roll=RollingContext::new(&dst,&src,y,1,-1);
+                for x in 0..w{
+                    let cx=match mode{
+                        0=>n.context(&dst,&src,x,y,1,-1).unwrap(),
+                        1=>nominal_context(template,&dst,&src,x,y,1,-1),
+                        _=>{let cx=roll.context(template);roll.advance(&dst,&src,x,dst.get(x,y).unwrap());cx},
+                    };
+                    hash=hash.rotate_left(5)^black_box(cx as u64);
+                }
+            }
+            (start.elapsed().as_nanos(),black_box(hash))
+        };
+        let mut times=[Vec::new(),Vec::new(),Vec::new()];
+        for i in 0..10{
+            let mut digests=[0;3];
+            for j in 0..3{
+                let m=(i+j)%3;let (ns,hash)=run(m as u8);digests[m]=hash;
+                if i>0{times[m].push(ns);}
+            }
+            assert_eq!(digests[0],digests[1]);assert_eq!(digests[0],digests[2]);
+        }
+        for t in &mut times{t.sort_unstable();}
+        let (a,b,c)=(times[0][4],times[1][4],times[2][4]);
+        assert!(a>0&&b>0&&c>0);
+        println!("Refinement contexts {:?}: general_ns {a} packed_ns {b} rolling_ns {c} packed_speedup {:.4} rolling_speedup {:.4} trials 9 pixels {}",template,a as f64/b as f64,a as f64/c as f64,w*h);
+    }
+}
 /// Figure 16: prediction is possible iff all nine reference pixels agree.
 /// Uses the complete fixed 3x3 neighborhood, independent of template and AT.
 /// Caller still needs the decoded row LTP state; None means explicit decode.
