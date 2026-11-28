@@ -78,6 +78,36 @@ impl Neighborhood{
         Ok(cx)
     }
 }
+// Three horizontal bits in reading order; use one packed byte pair
+// for interior windows, retaining the scalar outside-zero rule at edges.
+#[inline]
+fn three(image:&Bitmap,x:i128,y:i128)->usize{
+    if y>=0&&y<i128::from(image.height())&&x>=1&&x+1<i128::from(image.width()){
+        let start=(x-1) as usize;
+        let row=y as usize*image.stride();
+        let b=start/8;let shift=start%8;
+        let first=image.packed()[row+b];
+        if shift<=5{return usize::from((first>>(5-shift))&7);}
+        let pair=(u16::from(first)<<8)|u16::from(image.packed()[row+b+1]);
+        return usize::from((pair>>(13-shift))&7);
+    }
+    (usize::from(sample(image,x-1,y))<<2)|(usize::from(sample(image,x,y))<<1)|usize::from(sample(image,x+1,y))
+}
+// Nominal contexts group adjacent slots, without changing their bit order.
+// Relocated adaptive slots still use the general context implementation.
+#[inline]
+fn nominal_context(template:Template,dst:&Bitmap,src:&Bitmap,x:u32,y:u32,dx:i64,dy:i64)->usize{
+    let (x,y)=(i128::from(x),i128::from(y));
+    let (rx,ry)=(x-i128::from(dx),y-i128::from(dy));
+    let t=(three(dst,x,y-1)<<1)|usize::from(sample(dst,x-1,y));
+    let top=three(src,rx,ry-1);
+    let mid=three(src,rx,ry);
+    let bottom=three(src,rx,ry+1);
+    match template{
+        Template::T0=>(t<<9)|(top<<6)|(mid<<3)|bottom,
+        Template::T1=>(t<<6)|(((top>>1)&1)<<5)|(mid<<2)|(bottom&3),
+    }
+}
 #[inline]
 fn sample(image:&Bitmap,x:i128,y:i128)->bool{
     // Reject outside coordinates before narrowing; direct packed lookup
@@ -101,6 +131,26 @@ fn refinement_packed_sample_matches_checked_get(){
             }}
             for v in [i128::MIN,i128::MAX,i64::MIN as i128,i64::MAX as i128]{
                 assert!(!sample(&b,v,0));assert!(!sample(&b,0,v));
+            }
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn refinement_nominal_packed_context_matches_general(){
+    for w in [1u32,2,7,8,9,15,16,17,33]{
+        let mut dst=Bitmap::new(w,5,false).unwrap();
+        let mut src=Bitmap::new(w+2,7,false).unwrap();
+        for y in 0..5{for x in 0..w{dst.set(x,y,(x*13+y*7)%5<2).unwrap();}}
+        for y in 0..7{for x in 0..w+2{src.set(x,y,(x*7+y*11)%9<4).unwrap();}}
+        for template in [Template::T0,Template::T1]{
+            let n=Neighborhood::nominal(template);
+            for dx in [i64::MIN,-9,-1,0,1,7,i64::MAX]{
+                for dy in [i64::MIN,-2,0,2,i64::MAX]{
+                    for y in 0..5{for x in 0..w{
+                        assert_eq!(nominal_context(template,&dst,&src,x,y,dx,dy),n.context(&dst,&src,x,y,dx,dy).unwrap());
+                    }}
+                }
             }
         }
     }
@@ -298,6 +348,7 @@ pub fn decode_bitmap(src:&Bitmap,neighborhood:&Neighborhood,opt:RefinementOption
     if work>work_limit.min(MAX_REFINEMENT_WORK){return Err(Error::Limit("JBIG2 refinement work"));}
     let mut image=Bitmap::new(opt.width,opt.height,false)?;
     let mut stats=RefinementStats{explicit_pixels:0,implicit_pixels:0,typical_rows:0,decisions:0,work_bound:work};
+    let nominal=*neighborhood==Neighborhood::nominal(template);
     let mut ltp=false;
     for y in 0..opt.height{
         if opt.typical_prediction{
@@ -311,7 +362,7 @@ pub fn decode_bitmap(src:&Bitmap,neighborhood:&Neighborhood,opt:RefinementOption
             let bit=if let Some(v)=predicted{
                 stats.implicit_pixels+=1;v
             }else{
-                let cx=neighborhood.context(&image,src,x,y,opt.dx,opt.dy)?;
+                let cx=if nominal{nominal_context(template,&image,src,x,y,opt.dx,opt.dy)}else{neighborhood.context(&image,src,x,y,opt.dx,opt.dy)?};
                 let v=decoder.decode(&mut bank.entries[cx])?!=0;
                 stats.explicit_pixels+=1;
                 stats.decisions+=1;v
