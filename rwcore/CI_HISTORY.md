@@ -619,3 +619,6 @@ CI #259: aa2042bded1ce78388caf8dbbbc6e5f14aea49e5, https://github.com/trade3403/
 
 
 CI #260: 83f0edfd27918c31c99bae5183b330c67421675d, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46185334031, exact SHA three raw logs; 1596/platform, 4788 total, zero failed/ignored; Release Ubuntu 11.97s, Windows 17.56s, macOS 24.69s. Native Half contraction metrics regression passed all platforms.
+
+
+CI #261: 7dbe9c8c0656ab2532d6d82fa2d7525ef66e84e6, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46188145630, exact SHA three raw logs; 1598/platform, 4794 total, zero failed/ignored; Release Ubuntu 17.13s, Windows 27.90s, macOS 14.71s. All three Half joint regressions passed.

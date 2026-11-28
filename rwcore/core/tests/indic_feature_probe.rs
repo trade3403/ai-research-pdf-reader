@@ -119,3 +119,32 @@ fn placement(b:&[u8],t:&str)->Result<(IndicProbeResult,IndicRephPlacement),Error
         assert_eq!(result.result.execution,x.result.execution);
     }else{assert!(matches!(y,Err(Error::Unsupported(_))));}
 }
+
+
+fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<MaskedGsubResult,Error>{
+    let (r,n)=source(t);let b=fixture(*b"half",kind,sub);
+    let layout=parse_gsub_layout(&b,Default::default())?;
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"half"],Default::default())?.unwrap();
+    let program=compile_gsub_plan_program(&b,&plan,n,None,Default::default())?;
+    probe_devanagari_half_chain(&layout,&program,&r,t,&bundled_indic_properties()?,&bundled_script_properties()?,l)
+}
+#[test]fn half_chain_exact_partition_and_base(){
+    let t="क्क्त";let (r,_)=source(t);let a=r.glyphs()[0].glyph_id;let h=r.glyphs()[1].glyph_id;
+    let sub=[1,8,1,14,1,1,a,1,4,20,2,h];
+    let x=half_chain_fixture(t,4,&sub,Default::default()).unwrap();
+    assert_eq!(x.execution.expansion.execution.glyphs,vec![20,20,r.glyphs()[4].glyph_id]);
+    assert_eq!(x.glyph_masks,vec![1,1,0]);
+    for (i,g) in x.provenance.glyphs().iter().enumerate(){
+        if i<2{assert_eq!(g.sources(),&[2*i,2*i+1]);}else{assert_eq!(g.sources(),&[4]);}
+    }
+    assert!(matches!(half_chain_fixture(t,4,&sub,IndicProbeLimits{max_evidence_work:0,..Default::default()}),Err(Error::Limit(_))));
+}
+#[test]fn half_chain_reject_partial_and_cross_candidate(){
+    let (r,_)=source("क्क्त");let a=r.glyphs()[0].glyph_id;let h=r.glyphs()[1].glyph_id;
+    let partial=[2,8,1,20,1,1,a];
+    assert!(matches!(half_chain_fixture("क्क्त",1,&partial,Default::default()),Err(Error::Unsupported(_))));
+    let cross=[1,8,1,14,1,1,a,1,4,20,4,h,a,h];
+    assert!(matches!(half_chain_fixture("क्क्त",4,&cross,Default::default()),Err(Error::Unsupported(_))));
+    let sub=[1,8,1,14,1,1,a,1,4,20,2,h];
+    assert!(matches!(half_chain_fixture("क्त",4,&sub,Default::default()),Err(Error::Unsupported(_))));
+}

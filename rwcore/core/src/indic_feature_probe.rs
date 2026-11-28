@@ -203,3 +203,53 @@ pub fn plan_font_face_isolated_reph(face:&FontFace<'_>,text:&str,p:&IndicPropert
     let placement=isolated_reph_placement(&x,&run)?;
     Ok((x,placement))
 }
+
+
+/// Execute a bare chain of two or more Half prefixes in a single bounded
+/// GSUB pass. The mask admits the prefix, but the final exact partition
+/// rejects any cross-candidate contraction, expansion or base mutation.
+pub fn probe_devanagari_half_chain(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
+    run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
+    l:IndicProbeLimits)->Result<MaskedGsubResult,Error>{
+    let plan=program.validated_plan().ok_or(Error::Invalid("Half chain plan"))?;
+    if !matches!(&plan.script,b"dev2"|b"deva")||plan.features.is_empty(){
+        return Err(Error::Unsupported("Half chain script or feature"));
+    }
+    if plan.features.len()>64{return Err(Error::Limit("Half chain features"));}
+    let candidates=devanagari_feature_candidates(text,p,s,l.candidates)?;
+    let n=run.scalars().len();
+    let count=candidates.candidates.len();
+    if count<2||count.checked_mul(2).and_then(|v|v.checked_add(1))!=Some(n)||
+        candidates.plan.logical.clusters.len()!=1||
+        candidates.candidates.iter().enumerate().any(|(i,c)|c.kind!=IndicProbeKind::Half||
+            (c.scalar_start,c.scalar_end,c.base_candidate)!=(2*i,2*i+2,n-1)){
+        return Err(Error::Unsupported("Half chain scope"));
+    }
+    if run.byte_len()!=text.len()||n!=candidates.plan.logical.scalars.len()||run.glyphs().len()!=n||
+        run.scalars().iter().zip(&candidates.plan.logical.scalars).any(|(a,b)|
+            (a.character,a.byte_start,a.byte_end)!=(b.character,b.byte_start,b.byte_end))||
+        run.glyphs().iter().enumerate().any(|(i,g)|g.scalar_index!=i||g.missing){
+        return Err(Error::Invalid("Half chain source identity"));
+    }
+    let mut overrides=Vec::new();
+    overrides.try_reserve_exact(plan.features.len()).map_err(|_|Error::Limit("Half chain allocation"))?;
+    for &id in &plan.features{
+        if layout.features.get(id as usize).ok_or(Error::Invalid("Half chain feature index"))?.tag!=*b"half"{
+            return Err(Error::Unsupported("Half chain unrelated feature"));
+        }
+        overrides.push(FeatureMaskOverride{feature:id,start:n-1,end:n,enabled:false});
+    }
+    let masks=ScalarFeatureMasks::build(plan,n,&overrides,l.masks)?;
+    let specs=[ShapeStageSpec{features:plan.features.clone()}];
+    let (_,result,_,_)=execute_staged_gsub_traced(program,run,&[],&masks,&specs,l.stages.schedule,
+        l.gsub,l.provenance,l.stages.max_mask_work)?;
+    let mut left=l.max_evidence_work;
+    charge(&mut left,n)?;charge(&mut left,result.provenance.glyphs().len())?;
+    charge(&mut left,result.provenance.reference_count())?;
+    let g=result.provenance.glyphs();
+    if g.len()!=count+1||g[..count].iter().enumerate().any(|(i,v)|v.sources()!=[2*i,2*i+1])||
+        g[count].sources()!=[n-1]||g[count].glyph_id!=run.glyphs()[n-1].glyph_id{
+        return Err(Error::Unsupported("Half chain exact partition"));
+    }
+    Ok(result)
+}

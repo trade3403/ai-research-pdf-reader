@@ -745,3 +745,8 @@ C4.6h9a: opt-in isolated bare Half prefix contraction joint pipeline, actual hal
 CI #260: 83f0edfd27918c31c99bae5183b330c67421675d, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46185334031, exact SHA three raw logs; 1596/platform, 4788 total, zero failed/ignored; Release Ubuntu 11.97s, Windows 17.56s, macOS 24.69s. Native Half contraction metrics regression passed all platforms.
 
 C4.6h9b: two synthetic independent Half GPOS oracle regressions, both flows, exact prefix source partition, independent scalar mask intersection and base-only override, final nominal metrics and adjusted origins, input/evidence/GSUB/GPOS resource gates. Expected 1598/platform, 4794 total; CI pending, no local compile. Next C4.6h9c bounded multi-Half candidate integration after green; no full Indic or native Reph attachment claim. No production dependency.
+
+
+CI #261: 7dbe9c8c0656ab2532d6d82fa2d7525ef66e84e6, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46188145630, exact SHA three raw logs; 1598/platform, 4794 total, zero failed/ignored; Release Ubuntu 17.13s, Windows 27.90s, macOS 14.71s. All three Half joint regressions passed.
+
+C4.6h9c: bounded bare multi-Half chain probe, one GSUB pass with prefix mask and exact final per-candidate source partition, unchanged base and aggregate evidence budget. Cross-candidate contraction and partial substitution rejected atomically. Two synthetic tests; expected 1600/platform, 4800 total; CI pending, no local compile. Next native chain probe and joint GPOS integration after green. No full Indic shaping or native Reph attachment claim. No production dependency.
