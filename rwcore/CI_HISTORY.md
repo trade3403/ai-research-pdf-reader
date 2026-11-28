@@ -622,3 +622,6 @@ CI #260: 83f0edfd27918c31c99bae5183b330c67421675d, https://github.com/trade3403/
 
 
 CI #261: 7dbe9c8c0656ab2532d6d82fa2d7525ef66e84e6, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46188145630, exact SHA three raw logs; 1598/platform, 4794 total, zero failed/ignored; Release Ubuntu 17.13s, Windows 27.90s, macOS 14.71s. All three Half joint regressions passed.
+
+
+CI #262: b777e6f9deec78e9e9a944317d38ad01dd230543, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46190930221, exact SHA three raw logs; 1600/platform, 4800 total, zero failed/ignored; Release Ubuntu 16.19s, Windows 21.04s, macOS 16.72s. Both Half chain probe regressions passed.

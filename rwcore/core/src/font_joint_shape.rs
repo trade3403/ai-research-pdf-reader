@@ -619,3 +619,37 @@ pub fn shape_font_face_isolated_half(
         })?;
     Ok(FaceShapeResult{source,substitution_plan,positioning_plan,units_per_em,shaped})
 }
+
+
+/// Bare multi-Half chain: one bounded GSUB pass, exact source partition,
+/// final metrics and independently masked GPOS. No implicit script schedule.
+pub fn execute_half_chain_joint(
+    layout:&GsubLayout,gs:&CompiledGsubProgram<'_>,gp:&CompiledGposProgram<'_>,
+    run:&SourceRun,metrics:&FontMetrics<'_>,indic:IndicJointRequest<'_>,
+    flow:GposHorizontalFlow,limits:JointShapeLimits,mut probe:IndicProbeLimits,
+    position:JointPositionStages<'_>,
+)->Result<JointShapeResult,Error>{
+    probe.gsub=joint_preflight(gs,gp,run,metrics,limits,None)?;
+    probe.provenance=limits.provenance;
+    let MaskedGsubResult{execution,provenance,..}=probe_devanagari_half_chain(
+        layout,gs,run,indic.text,indic.properties,indic.scripts,probe)?;
+    Ok(finish_joint_shape_inner(gp,metrics,execution,provenance,flow,limits,None,Some(position))?.0)
+}
+/// Same-face native Half chain entry, explicit GPOS feature stages.
+pub fn shape_font_face_half_chain(
+    face:&FontFace<'_>,o:FaceShapeOptions<'_>,l:FaceShapeLimits,
+    positioning:FaceStageRequest<'_>,indic:IndicJointRequest<'_>,probe:IndicProbeLimits,
+)->Result<FaceShapeResult,Error>{
+    if !matches!(&o.script,b"deva"|b"dev2")||o.substitution_tags!=&[*b"half"]||
+        !o.alternates.is_empty(){return Err(Error::Unsupported("Half chain joint feature scope"));}
+    let (source,substitution_plan,positioning_plan,units_per_em,shaped)=
+        shape_font_face_execute(face,indic.text,o,l,None,|gs,gp,run,metrics,_|{
+            let sb=face.table(*b"GSUB").ok_or(Error::Unsupported("face shape missing GSUB"))?;
+            let layout=parse_gsub_layout(sb,l.substitution_program.compile.layout)?;
+            let pm=GposScalarFeatureMasks::build(gp.validated_plan().ok_or(Error::Invalid("Half chain GPOS plan"))?,
+                run.scalars().len(),positioning.overrides,positioning.masks)?;
+            execute_half_chain_joint(&layout,gs,gp,run,metrics,indic,o.flow,l.joint,probe,
+                JointPositionStages{masks:&pm,specs:positioning.specs,limits:positioning.stages})
+        })?;
+    Ok(FaceShapeResult{source,substitution_plan,positioning_plan,units_per_em,shaped})
+}

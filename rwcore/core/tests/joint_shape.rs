@@ -686,3 +686,78 @@ fn half_joint_oracle(pe:&[FeatureMaskOverride],flow:GposHorizontalFlow,
     assert!(matches!(half_joint_oracle(&[],LTR,Default::default(),Default::default(),4),Err(Error::Limit(_))));
     assert!(half_joint_oracle(&[],LTR,Default::default(),Default::default(),100).is_ok());
 }
+
+
+#[test]fn half_chain_joint_synthetic_position_oracle(){
+    let t="क्क्त";let (r,m,n)=indic_inputs(t);
+    let a=r.glyphs()[0].glyph_id;let h=r.glyphs()[1].glyph_id;let base=r.glyphs()[4].glyph_id;
+    assert_ne!(base,20);
+    let mut sb=dual_one_feature(*b"half",4,0,&[1,8,1,14,1,1,a,1,4,20,2,h]);
+    sb[12..16].copy_from_slice(b"dev2");
+    let pb=dual_one_feature(*b"kern",1,0,&[1,8,4,10,1,1,20]);
+    let sl=parse_gsub_layout(&sb,Default::default()).unwrap();
+    let pl=parse_gpos_layout(&pb,Default::default()).unwrap();
+    let sp=build_gsub_base_plan(&sl,*b"dev2",None,&[*b"half"],Default::default()).unwrap().unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"DFLT",None,&[*b"kern"],Default::default()).unwrap().unwrap();
+    let gs=compile_gsub_plan_program(&sb,&sp,n,None,Default::default()).unwrap();
+    let gp=compile_gpos_plan_program(&pb,&pp,n,None,Default::default()).unwrap();
+    let ps=[ShapeStageSpec{features:vec![0]}];
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    for flow in [LTR,RTL]{
+        for (overrides,delta) in [(vec![],[10,10]),(vec![dual_disable(0,1,2)],[0,10]),
+            (vec![dual_disable(0,2,3)],[10,0]),(vec![dual_disable(0,4,5)],[10,10])]{
+            let pm=GposScalarFeatureMasks::build(&pp,5,&overrides,Default::default()).unwrap();
+            let out=execute_half_chain_joint(&sl,&gs,&gp,&r,&m,
+                IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},
+                flow,Default::default(),Default::default(),
+                JointPositionStages{masks:&pm,specs:&ps,limits:Default::default()}).unwrap();
+            assert_eq!(out.substitution.expansion.execution.glyphs,vec![20,20,base]);
+            assert_eq!(out.provenance.glyphs()[0].sources(),&[0,1]);
+            assert_eq!(out.provenance.glyphs()[1].sources(),&[2,3]);
+            assert_eq!(out.provenance.glyphs()[2].sources(),&[4]);
+            assert_eq!(out.positioning.adjustments.iter().map(|a|a.design.x_advance).collect::<Vec<_>>(),vec![delta[0],delta[1],0]);
+            let w=i32::from(m.glyph(20).unwrap().advance_width);
+            let b=i32::from(m.glyph(base).unwrap().advance_width);
+            let x=w+delta[0];let y=w+delta[1];
+            assert_eq!(out.design_advances,vec![(w,0),(w,0),(b,0)]);
+            assert_eq!(out.positioning.design_origins,if flow==LTR{vec![(0,0),(x,0),(x+y,0)]}
+                else{vec![(-x,0),(-x-y,0),(-x-y-b,0)]});
+        }
+    }
+}
+#[test]fn half_chain_native_scope_and_metrics(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[],Default::default()).unwrap().unwrap();
+    let ps=if pp.features.is_empty(){vec![]}else{vec![ShapeStageSpec{features:pp.features.clone()}]};
+    let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+    let metrics=parse_font_metrics(face,Default::default()).unwrap();
+    let mut report=String::new();
+    for t in ["क्क्त","क्त्त","स्क्त","स्त्त"]{
+        let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"half"],
+            positioning_tags:&[],alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+        let run=|flow|shape_font_face_half_chain(face,FaceShapeOptions{flow,..o},Default::default(),position,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default());
+        match run(LTR){
+            Ok(x)=>{
+                let y=run(RTL).unwrap();
+                let ids=&x.shaped.substitution.expansion.execution.glyphs;
+                assert_eq!(ids.len(),3);assert_eq!(ids,&y.shaped.substitution.expansion.execution.glyphs);
+                for z in [&x.shaped,&y.shaped]{
+                    assert_eq!(z.provenance.glyphs()[0].sources(),&[0,1]);
+                    assert_eq!(z.provenance.glyphs()[1].sources(),&[2,3]);
+                    assert_eq!(z.provenance.glyphs()[2].sources(),&[4]);
+                    for (g,w) in z.provenance.glyphs().iter().zip(&z.design_advances){
+                        assert_eq!(*w,(i32::from(metrics.glyph(g.glyph_id).unwrap().advance_width),0));
+                    }
+                }
+                report.push_str(&format!("HALF_CHAIN_NATIVE {t} admitted ids={ids:?}\n"));
+            }
+            Err(Error::Unsupported(reason))=>report.push_str(&format!("HALF_CHAIN_NATIVE {t} excluded {reason}\n")),
+            Err(e)=>panic!("unexpected Half chain error: {e:?}"),
+        }
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/half-chain-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}

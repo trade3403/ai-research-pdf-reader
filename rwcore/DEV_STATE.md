@@ -320,3 +320,8 @@ C4.6h9b: two synthetic independent Half GPOS oracle regressions, both flows, exa
 CI #261: 7dbe9c8c0656ab2532d6d82fa2d7525ef66e84e6, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46188145630, exact SHA three raw logs; 1598/platform, 4794 total, zero failed/ignored; Release Ubuntu 17.13s, Windows 27.90s, macOS 14.71s. All three Half joint regressions passed.
 
 C4.6h9c: bounded bare multi-Half chain probe, one GSUB pass with prefix mask and exact final per-candidate source partition, unchanged base and aggregate evidence budget. Cross-candidate contraction and partial substitution rejected atomically. Two synthetic tests; expected 1600/platform, 4800 total; CI pending, no local compile. Next native chain probe and joint GPOS integration after green. No full Indic shaping or native Reph attachment claim. No production dependency.
+
+
+CI #262: b777e6f9deec78e9e9a944317d38ad01dd230543, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46190930221, exact SHA three raw logs; 1600/platform, 4800 total, zero failed/ignored; Release Ubuntu 16.19s, Windows 21.04s, macOS 16.72s. Both Half chain probe regressions passed.
+
+C4.6h9d: bounded multi-Half same-face joint pipeline; synthetic independent GPOS mask and coordinates oracle for both physical flows, four native bare chain scope cases with exact source partitions and metrics when admitted. Native scope report permits explicit unsupported exclusions, not guaranteed positive coverage. Expected 1602/platform, 4806 total; CI pending, no local compile. Next inspect native report and test budget/complex scope; full Indic and native Reph attachment remain open. No production dependency.
