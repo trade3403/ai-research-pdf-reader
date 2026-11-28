@@ -47,11 +47,19 @@ impl<'a> Decoder<'a>{
             else{self.c=self.c.wrapping_add(u32::from(next)<<8);self.ct=8;}
         }
     }
-    // The exchange equations always leave 0 < A <= 0xffff.
-    // Shift to the next normalization or byte boundary, whichever comes
-    // first. BYTEIN must observe C at exactly the same boundary as before.
+    // Complete-decision paired measurements favor scalar normalization.
+    // BYTEIN observes the same register state at every byte boundary.
     #[inline]
     fn renorm(&mut self){
+        while self.a<0x8000{
+            if self.ct==0{self.byte_in();}
+            self.a<<=1;self.c<<=1;self.ct-=1;
+        }
+    }
+    // Retain the former production algorithm for paired regression tests.
+    #[cfg(test)]
+    #[inline]
+    fn renorm_batched(&mut self){
         while self.a<0x8000{
             if self.ct==0{self.byte_in();}
             let needed=self.a.leading_zeros()-16;
@@ -80,18 +88,9 @@ impl<'a> Decoder<'a>{
         }
         Ok(bit)
     }
-    // Experimental complete-decision candidate, not selected for production.
     #[cfg(test)]
     #[inline]
-    fn renorm_scalar_candidate(&mut self){
-        while self.a<0x8000{
-            if self.ct==0{self.byte_in();}
-            self.a<<=1;self.c<<=1;self.ct-=1;
-        }
-    }
-    #[cfg(test)]
-    #[inline]
-    fn decode_scalar_renorm(&mut self,cx:&mut Context)->Result<u8>{
+    fn decode_batched_renorm(&mut self,cx:&mut Context)->Result<u8>{
         if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
         self.left-=1;
         let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
@@ -101,13 +100,13 @@ impl<'a> Decoder<'a>{
         if self.c>>16<qe{
             if self.a<qe{bit=m;cx.state=nm;}
             else{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
-            self.a=qe;self.renorm_scalar_candidate();
+            self.a=qe;self.renorm_batched();
         }else{
             self.c-=qe<<16;
             if self.a>=0x8000{return Ok(m);}
             if self.a<qe{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
             else{bit=m;cx.state=nm;}
-            self.renorm_scalar_candidate();
+            self.renorm_batched();
         }
         Ok(bit)
     }
@@ -140,7 +139,7 @@ mod tests{
                     let pos=(a as usize)%data.len();
                     let mut x=Decoder{data,pos,a,c,ct,left:17,virtual_input:false};
                     let mut y=Decoder{data,pos,a,c,ct,left:17,virtual_input:false};
-                    x.renorm();scalar_renorm(&mut y);equal_registers(&x,&y);
+                    x.renorm_batched();scalar_renorm(&mut y);equal_registers(&x,&y);
                 }
             }
         }
@@ -171,16 +170,19 @@ mod tests{
             let mut x=Decoder::new(data,4096).unwrap();
             let mut y=Decoder::new(data,4096).unwrap();
             let mut a:Vec<_>=(0..47).flat_map(|s|(0..2).map(move|m|Context::new(s,m).unwrap())).collect();
-            let mut b=a.clone();let mut rng=0x12345678u32;
+            let mut b=a.clone();let mut z=Decoder::new(data,4096).unwrap();let mut c=a.clone();let mut rng=0x12345678u32;
             for _ in 0..4096{
                 rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
                 let i=(rng as usize)%a.len();
-                assert_eq!(x.decode(&mut a[i]),scalar_decode(&mut y,&mut b[i]));
-                assert_eq!(a[i],b[i]);equal_registers(&x,&y);
+                let bit=x.decode(&mut a[i]);
+                assert_eq!(bit,scalar_decode(&mut y,&mut b[i]));
+                assert_eq!(bit,z.decode_batched_renorm(&mut c[i]));
+                assert_eq!(a[i],b[i]);assert_eq!(a[i],c[i]);equal_registers(&x,&y);equal_registers(&x,&z);
             }
             assert!(x.decode(&mut a[0]).is_err());
             assert!(scalar_decode(&mut y,&mut b[0]).is_err());
-            assert_eq!(a,b);equal_registers(&x,&y);
+            assert!(z.decode_batched_renorm(&mut c[0]).is_err());
+            assert_eq!(a,b);assert_eq!(a,c);equal_registers(&x,&y);equal_registers(&x,&z);
         }
     }
     // Observational, paired release microbenchmark; no timing assertion.
@@ -195,7 +197,7 @@ mod tests{
                     let ct=((a+repeat)%9) as u8;
                     let mut d=Decoder{data,pos:(a as usize)%data.len(),a,c:a.wrapping_mul(0x9e3779b9)^repeat,ct,left:17,virtual_input:false};
                     if scalar{scalar_renorm(black_box(&mut d));}
-                    else{black_box(&mut d).renorm();}
+                    else{black_box(&mut d).renorm_batched();}
                     hash=hash.rotate_left(7)^u64::from(d.c)^u64::from(d.a)
                         ^((d.pos as u64)<<32)^((d.ct as u64)<<48)^((d.virtual_input as u64)<<56);
                 }
@@ -242,11 +244,11 @@ mod tests{
                 let t=Instant::now();
                 if scalar{
                     for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
-                        *bit=d.decode_scalar_renorm(&mut contexts[i]).unwrap();
+                        *bit=d.decode(&mut contexts[i]).unwrap();
                     }
                 }else{
                     for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
-                        *bit=d.decode(&mut contexts[i]).unwrap();
+                        *bit=d.decode_batched_renorm(&mut contexts[i]).unwrap();
                     }
                 }
                 let ns=t.elapsed().as_nanos();
