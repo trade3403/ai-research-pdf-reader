@@ -581,6 +581,52 @@ mod decode_tests{
         }
     }
     #[test]
+    fn refinement_large_decode_paired_performance(){
+        if std::env::var_os("RPCORE_REFINEMENT_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        // Deterministic synthetic entropy, not an independently encoded scan.
+        // Avoid embedded markers; finite decisions bound normative marker fill.
+        let mut data=Vec::with_capacity(65538);
+        let mut rng=0x1a2b3c4du32;
+        for _ in 0..65536{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            data.push((rng>>24) as u8 & 0x7f);
+        }
+        data.extend_from_slice(&[255,172]);
+        let mut src=Bitmap::new(1027,771,false).unwrap();
+        for y in 0..src.height(){for x in 0..src.width(){
+            src.set(x,y,(x/17+y/11)%3==0||(x*13+y*7)%97==0).unwrap();
+        }}
+        for template in [Template::T0,Template::T1]{
+            for typical_prediction in [false,true]{
+                let n=Neighborhood::nominal(template);
+                let o=RefinementOptions{width:1024,height:768,dx:1,dy:-1,typical_prediction};
+                let limit=(o.width as usize+1)*o.height as usize;
+                let run=|rolling:bool|{
+                    let t=Instant::now();
+                    let mut bank=ContextBank::new(template).unwrap();
+                    let mut decoder=Decoder::new(black_box(&data),limit).unwrap();
+                    let out=decode_bitmap_impl(&src,&n,o,&mut bank,&mut decoder,MAX_REFINEMENT_WORK,rolling).unwrap();
+                    let ns=t.elapsed().as_nanos();
+                    (ns,black_box(out),bank,decoder.decisions_used(),decoder.bytes_consumed(),decoder.used_virtual_input())
+                };
+                let mut fast=Vec::new();let mut general=Vec::new();
+                for i in 0..7{
+                    let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+                    assert_eq!(a.1,b.1);assert_eq!(a.2,b.2);
+                    assert_eq!((a.3,a.4,a.5),(b.3,b.4,b.5));
+                    if i==0{
+                        println!("Refinement large workload {:?} tp {} explicit {} implicit {} decisions {} bytes_consumed {} virtual_input {}",template,typical_prediction,a.1.stats.explicit_pixels,a.1.stats.implicit_pixels,a.3,a.4,a.5);
+                    }else{fast.push(a.0);general.push(b.0);}
+                }
+                fast.sort_unstable();general.sort_unstable();
+                let a=(fast[2]+fast[3])/2;let b=(general[2]+general[3])/2;
+                assert!(a>0&&b>0);
+                println!("Refinement large decode {:?} tp {}: rolling_ns {a} general_ns {b} speedup {:.4} trials 6 pixels {}",template,typical_prediction,b as f64/a as f64,o.width*o.height);
+            }
+        }
+    }
+    #[test]
     fn refinement_decode_t0_explicit(){
         let d=decode_arithmetic(&A,&src(),&Neighborhood::nominal(Template::T0),opts(7,0,0,false),MAX_REFINEMENT_WORK,42).unwrap();
         check(&d,&[170,56,56,198,170,84],42,0,0,42);
