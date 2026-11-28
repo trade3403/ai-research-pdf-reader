@@ -760,3 +760,8 @@ C4.6h9e: joint Half-chain resource boundary and complex scope regression; exact 
 CI #264: d1569a3d11d3909d0c6b06145fa2a103a15794ec, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46196268824, exact SHA all three raw logs; 1603/platform, 4809 total, zero failed/ignored; Release Ubuntu 14.49s, Windows 27.26s, macOS 15.24s. Four native Half chain cases admitted: [232,232,71], [232,242,71], [256,232,71], [256,242,71]; both flows.
 
 C4.6h10a: bounded mixed Reph+Half bare chain probe, disjoint scalar masks, explicit rphf then half schedule, one aggregate resource budget, exact final source partition and untouched base. Native three-case scope and five excluded profiles test; no guaranteed positive native mixed coverage until CI report. Expected 1604/platform, 4812 total; CI pending, no local compile. Next mixed chain synthetic oracle and joint permutation/GPOS integration after green. Full Indic and native Reph abvm geometry remain open. No production dependency.
+
+
+CI #265: dec0d0968fbf7fc063988c315698a59f128f71e2, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46198933443, exact SHA three raw logs; 1604/platform, 4812 total, zero failed/ignored; Release Ubuntu 14.43s, Windows 28.34s, macOS 18.16s. Mixed native scope test passed, positive count not printed.
+
+C4.6h10b: restricted mixed chain after-base joint pipeline, bounded occurrence permutation, inverse, aligned GSUB masks, final metrics and independent staged GPOS. Native admitted-case coordinate oracle both flows, unsupported cases explicitly deferred. Expected 1605/platform, 4815 total; CI pending, no local compile. Next synthetic positive mixed mask oracle and native report gate. No full Indic or native Reph geometry claim. No production dependency.

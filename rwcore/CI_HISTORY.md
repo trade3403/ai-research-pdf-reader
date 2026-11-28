@@ -631,3 +631,6 @@ CI #263: 8c9d31cec1ce7f00cd20774367c3b94c53f2beb7, https://github.com/trade3403/
 
 
 CI #264: d1569a3d11d3909d0c6b06145fa2a103a15794ec, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46196268824, exact SHA all three raw logs; 1603/platform, 4809 total, zero failed/ignored; Release Ubuntu 14.49s, Windows 27.26s, macOS 15.24s. Four native Half chain cases admitted: [232,232,71], [232,242,71], [256,232,71], [256,242,71]; both flows.
+
+
+CI #265: dec0d0968fbf7fc063988c315698a59f128f71e2, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46198933443, exact SHA three raw logs; 1604/platform, 4812 total, zero failed/ignored; Release Ubuntu 14.43s, Windows 28.34s, macOS 18.16s. Mixed native scope test passed, positive count not printed.

@@ -796,3 +796,37 @@ fn half_joint_oracle(pe:&[FeatureMaskOverride],flow:GposHorizontalFlow,
     }
     assert_eq!(r,before);
 }
+
+
+#[test]fn mixed_chain_joint_native_permutation_and_origins(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[],Default::default()).unwrap().unwrap();
+    let ps=if pp.features.is_empty(){vec![]}else{vec![ShapeStageSpec{features:pp.features.clone()}]};
+    let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+    let metrics=parse_font_metrics(face,Default::default()).unwrap();
+    for t in ["र्क्त","र्क्क्त","र्स्त"]{
+        for flow in [LTR,RTL]{
+            let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+                positioning_tags:&[],alternates:&[],flow,allow_missing_glyphs:false,require_requested_features:true};
+            let x=match shape_font_face_mixed_chain_after_base(face,o,Default::default(),position,
+                IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default()){
+                Ok(x)=>x.shaped,Err(Error::Unsupported(_))=>continue,Err(e)=>panic!("{e:?}"),
+            };
+            let n=x.logical_glyphs.len();let mut expected=x.logical_glyphs.clone();expected.rotate_left(1);
+            assert_eq!(x.shaped.substitution.expansion.execution.glyphs,expected);
+            for (i,&old) in x.placement.order.iter().enumerate(){assert_eq!(x.placement.inverse[old],i);}
+            assert_eq!(x.shaped.provenance.glyphs()[n-1].sources(),&[0,1]);
+            assert_eq!(x.shaped.provenance.glyphs()[n-2].sources(),&[2*n-2]);
+            let mut pen=0;
+            for (i,g) in x.shaped.provenance.glyphs().iter().enumerate(){
+                let w=i32::from(metrics.glyph(g.glyph_id).unwrap().advance_width);
+                assert_eq!(x.shaped.design_advances[i],(w,0));
+                if flow==RTL{pen-=w;}
+                assert_eq!(x.shaped.positioning.design_origins[i],(pen,0));
+                if flow==LTR{pen+=w;}
+            }
+        }
+    }
+}
