@@ -148,3 +148,37 @@ fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<Mas
     let sub=[1,8,1,14,1,1,a,1,4,20,2,h];
     assert!(matches!(half_chain_fixture("क्त",4,&sub,Default::default()),Err(Error::Unsupported(_))));
 }
+
+
+#[test]fn mixed_chain_native_feature_masks_and_partition(){
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();
+    let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"rphf",*b"half"],Default::default()).unwrap().unwrap();
+    let p=bundled_indic_properties().unwrap();let s=bundled_script_properties().unwrap();
+    let (_,n)=source("र्क्त");
+    let gd=face.table(*b"GDEF").map(|b|parse_gdef_with_mark_set_limits(b,n,Default::default(),Default::default()).unwrap());
+    let program=compile_gsub_plan_program(b,&plan,n,gd.as_ref(),Default::default()).unwrap();
+    let mut report=String::new();
+    for t in ["र्क्त","र्क्क्त","र्स्त"]{
+        let (r,_)=source(t);
+        match probe_devanagari_mixed_chain(&layout,&program,&r,t,&p,&s,Default::default()){
+            Ok(x)=>{
+                let n=r.scalars().len();let count=(n-1)/2;
+                assert_eq!(x.provenance.glyphs().len(),count+1);
+                for (i,g) in x.provenance.glyphs()[..count].iter().enumerate(){assert_eq!(g.sources(),&[2*i,2*i+1]);}
+                assert_eq!(x.provenance.glyphs()[count].sources(),&[n-1]);
+                assert_eq!(x.provenance.glyphs()[count].glyph_id,r.glyphs()[n-1].glyph_id);
+                report.push_str(&format!("MIXED_CHAIN_NATIVE {t} admitted ids={:?}\n",x.execution.expansion.execution.glyphs));
+            }
+            Err(Error::Unsupported(reason))=>report.push_str(&format!("MIXED_CHAIN_NATIVE {t} excluded {reason}\n")),
+            Err(e)=>panic!("unexpected mixed chain error: {e:?}"),
+        }
+    }
+    for t in ["र्क","क्क्त","र्क्ति","र्क्त्","र्क्त क्त"]{
+        let (r,_)=source(t);
+        assert!(matches!(probe_devanagari_mixed_chain(&layout,&program,&r,t,&p,&s,Default::default()),Err(Error::Unsupported(_))),"{t}");
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/mixed-chain-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}

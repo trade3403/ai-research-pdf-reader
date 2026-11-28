@@ -628,3 +628,6 @@ CI #262: b777e6f9deec78e9e9a944317d38ad01dd230543, https://github.com/trade3403/
 
 
 CI #263: 8c9d31cec1ce7f00cd20774367c3b94c53f2beb7, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46193566079, exact SHA all three raw logs; 1602/platform, 4806 total, zero failed/ignored; Release Ubuntu 17.55s, Windows 30.63s, macOS 16.41s. Multi-Half joint synthetic and native scope tests passed; native coverage count not printed by this run.
+
+
+CI #264: d1569a3d11d3909d0c6b06145fa2a103a15794ec, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46196268824, exact SHA all three raw logs; 1603/platform, 4809 total, zero failed/ignored; Release Ubuntu 14.49s, Windows 27.26s, macOS 15.24s. Four native Half chain cases admitted: [232,232,71], [232,242,71], [256,232,71], [256,242,71]; both flows.
