@@ -88,6 +88,11 @@ jobs:
         run: |
           cat target/half-chain-native.txt
           test "$(grep -c '^HALF_CHAIN_NATIVE ' target/half-chain-native.txt)" -eq 4
+      - name: Report native mixed chain scope
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cat target/mixed-chain-native.txt
+          test "$(grep -c '^MIXED_CHAIN_NATIVE ' target/mixed-chain-native.txt)" -eq 3
       - name: Build
         run: cargo +stable build --locked --workspace --release
       - name: HarfBuzz external GPOS reference (test only)

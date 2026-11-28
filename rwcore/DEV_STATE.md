@@ -340,3 +340,8 @@ C4.6h10a: bounded mixed Reph+Half bare chain probe, disjoint scalar masks, expli
 CI #265: dec0d0968fbf7fc063988c315698a59f128f71e2, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46198933443, exact SHA three raw logs; 1604/platform, 4812 total, zero failed/ignored; Release Ubuntu 14.43s, Windows 28.34s, macOS 18.16s. Mixed native scope test passed, positive count not printed.
 
 C4.6h10b: restricted mixed chain after-base joint pipeline, bounded occurrence permutation, inverse, aligned GSUB masks, final metrics and independent staged GPOS. Native admitted-case coordinate oracle both flows, unsupported cases explicitly deferred. Expected 1605/platform, 4815 total; CI pending, no local compile. Next synthetic positive mixed mask oracle and native report gate. No full Indic or native Reph geometry claim. No production dependency.
+
+
+CI #266: 6aa32aadd768da7a1df24661230293d7159d8a96, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46201578603, exact SHA three raw logs; 1605/platform, 4815 total, zero failed/ignored; Release Ubuntu 16.90s, Windows 15.90s, macOS 22.79s. Mixed joint native scope test passed, positive coverage not printed.
+
+C4.6h10c: mandatory synthetic two-feature mixed chain oracle, exact permutation/inverse, independent nonzero GPOS masks for each prefix, both physical flows and aggregate evidence boundary 17/18. CI emits three native mixed scope rows; positive native coverage remains unconfirmed until logs. Expected 1606/platform, 4818 total; CI pending, no local compile. Next inspect report and mixed-chain limits before extending matra scope. No full Indic or native Reph attachment claim; no production dependency.

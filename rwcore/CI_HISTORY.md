@@ -634,3 +634,6 @@ CI #264: d1569a3d11d3909d0c6b06145fa2a103a15794ec, https://github.com/trade3403/
 
 
 CI #265: dec0d0968fbf7fc063988c315698a59f128f71e2, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46198933443, exact SHA three raw logs; 1604/platform, 4812 total, zero failed/ignored; Release Ubuntu 14.43s, Windows 28.34s, macOS 18.16s. Mixed native scope test passed, positive count not printed.
+
+
+CI #266: 6aa32aadd768da7a1df24661230293d7159d8a96, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46201578603, exact SHA three raw logs; 1605/platform, 4815 total, zero failed/ignored; Release Ubuntu 16.90s, Windows 15.90s, macOS 22.79s. Mixed joint native scope test passed, positive coverage not printed.
