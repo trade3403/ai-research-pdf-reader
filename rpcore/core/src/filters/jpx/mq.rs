@@ -80,6 +80,37 @@ impl<'a> Decoder<'a>{
         }
         Ok(bit)
     }
+    // Experimental complete-decision candidate, not selected for production.
+    #[cfg(test)]
+    #[inline]
+    fn renorm_scalar_candidate(&mut self){
+        while self.a<0x8000{
+            if self.ct==0{self.byte_in();}
+            self.a<<=1;self.c<<=1;self.ct-=1;
+        }
+    }
+    #[cfg(test)]
+    #[inline]
+    fn decode_scalar_renorm(&mut self,cx:&mut Context)->Result<u8>{
+        if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
+        self.left-=1;
+        let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
+        self.a-=qe;
+        let m=cx.mps;
+        let bit;
+        if self.c>>16<qe{
+            if self.a<qe{bit=m;cx.state=nm;}
+            else{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
+            self.a=qe;self.renorm_scalar_candidate();
+        }else{
+            self.c-=qe<<16;
+            if self.a>=0x8000{return Ok(m);}
+            if self.a<qe{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
+            else{bit=m;cx.state=nm;}
+            self.renorm_scalar_candidate();
+        }
+        Ok(bit)
+    }
     pub fn used_virtual_input(&self)->bool{self.virtual_input}
     pub fn bytes_consumed(&self)->usize{(self.pos+1).min(self.data.len())}
 }
@@ -184,6 +215,53 @@ mod tests{
             let f=(fast[3]+fast[4])/2;let s=(slow[3]+slow[4])/2;
             assert!(f>0&&s>0);
             println!("MQ paired stream {index}: batched_ns {f} scalar_ns {s} speedup {:.4} trials 8 intervals_per_trial 1048544",s as f64/f as f64);
+        }
+    }
+    #[test]
+    fn mq_complete_decision_paired_performance(){
+        if std::env::var_os("RPCORE_MQ_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        const N:usize=786432;
+        let mut rng=0x12345678u32;
+        let mut data=Vec::with_capacity(131074);
+        for _ in 0..131072{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            data.push((rng>>24) as u8 & 0x7f);
+        }
+        data.extend_from_slice(&[255,172]);
+        for count in [1usize,94,8192]{
+            let mut schedule=Vec::with_capacity(N);
+            for _ in 0..N{
+                rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                schedule.push(((rng>>8) as usize)%count);
+            }
+            let run=|scalar:bool|{
+                let mut d=Decoder::new(&data,N).unwrap();
+                let mut contexts:Vec<_>=(0..count).map(|_|Context::new(0,0).unwrap()).collect();
+                let mut bits=vec![0u8;N];
+                let t=Instant::now();
+                if scalar{
+                    for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
+                        *bit=d.decode_scalar_renorm(&mut contexts[i]).unwrap();
+                    }
+                }else{
+                    for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
+                        *bit=d.decode(&mut contexts[i]).unwrap();
+                    }
+                }
+                let ns=t.elapsed().as_nanos();
+                (ns,black_box(bits),contexts,d)
+            };
+            let mut batched=Vec::new();let mut scalar=Vec::new();
+            for i in 0..7{
+                let (a,b)=if i%2==0{(run(false),run(true))}else{let b=run(true);(run(false),b)};
+                assert_eq!(a.1,b.1);assert_eq!(a.2,b.2);equal_registers(&a.3,&b.3);
+                if i>0{batched.push(a.0);scalar.push(b.0);}
+            }
+            batched.sort_unstable();scalar.sort_unstable();
+            let a=(batched[2]+batched[3])/2;let b=(scalar[2]+scalar[3])/2;
+            assert!(a>0&&b>0);
+            println!("MQ complete decisions contexts {count}: batched_ns {a} scalar_ns {b} scalar_speedup {:.4} trials 6 decisions {N}",a as f64/b as f64);
         }
     }
     #[test]fn table_integrity(){
