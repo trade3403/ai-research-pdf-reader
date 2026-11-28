@@ -616,3 +616,6 @@ CI #258: 2eaed311645e8932044d288361eff69b3caf8e05, https://github.com/trade3403/
 
 
 CI #259: aa2042bded1ce78388caf8dbbbc6e5f14aea49e5, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46179764727, exact SHA three raw logs; 1595/platform, 4785 total, zero failed/ignored; Release Ubuntu 10.27s, Windows 27.98s, macOS 15.41s. Native abvm outside direct Type4 oracle, zero positive cases; retain unresolved full native Reph attachment scope.
+
+
+CI #260: 83f0edfd27918c31c99bae5183b330c67421675d, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46185334031, exact SHA three raw logs; 1596/platform, 4788 total, zero failed/ignored; Release Ubuntu 11.97s, Windows 17.56s, macOS 24.69s. Native Half contraction metrics regression passed all platforms.

@@ -310,3 +310,8 @@ C4.6h8f: extend native owner acceptance to full original abvm feature when all s
 CI #259: aa2042bded1ce78388caf8dbbbc6e5f14aea49e5, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46179764727, exact SHA three raw logs; 1595/platform, 4785 total, zero failed/ignored; Release Ubuntu 10.27s, Windows 27.98s, macOS 15.41s. Native abvm outside direct Type4 oracle, zero positive cases; retain unresolved full native Reph attachment scope.
 
 C4.6h9a: opt-in isolated bare Half prefix contraction joint pipeline, actual half feature probe, exact two-glyph source partition and unchanged base, logical occurrence order, final metrics and independent staged GPOS. Native retained Noto test pins [232,71], both flows and complex rejection. Expected 1596/platform, 4788 total; CI pending, no local compile. No general conjunct or full Indic shaping claim. Next C4.6h9b independent positive Half GPOS masks and resource tests after green. No production dependency.
+
+
+CI #260: 83f0edfd27918c31c99bae5183b330c67421675d, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46185334031, exact SHA three raw logs; 1596/platform, 4788 total, zero failed/ignored; Release Ubuntu 11.97s, Windows 17.56s, macOS 24.69s. Native Half contraction metrics regression passed all platforms.
+
+C4.6h9b: two synthetic independent Half GPOS oracle regressions, both flows, exact prefix source partition, independent scalar mask intersection and base-only override, final nominal metrics and adjusted origins, input/evidence/GSUB/GPOS resource gates. Expected 1598/platform, 4794 total; CI pending, no local compile. Next C4.6h9c bounded multi-Half candidate integration after green; no full Indic or native Reph attachment claim. No production dependency.
