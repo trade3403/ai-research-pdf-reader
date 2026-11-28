@@ -95,6 +95,7 @@ fn three(image:&Bitmap,x:i128,y:i128)->usize{
 }
 // Nominal contexts group adjacent slots, without changing their bit order.
 // Relocated adaptive slots still use the general context implementation.
+#[cfg(test)]
 #[inline]
 fn nominal_context(template:Template,dst:&Bitmap,src:&Bitmap,x:u32,y:u32,dx:i64,dy:i64)->usize{
     let (x,y)=(i128::from(x),i128::from(y));
@@ -158,9 +159,7 @@ fn refinement_nominal_packed_context_matches_general(){
 // Rolling contexts for one nominal refinement row. Previous target row
 // and reference rows are immutable during this row; left is the last
 // reconstructed bit (including implicit prediction).
-#[cfg(test)]
 struct RollingContext{t:usize,top:usize,mid:usize,bottom:usize,left:usize,rx:i128,ry:i128,y:i128}
-#[cfg(test)]
 impl RollingContext{
     fn new(dst:&Bitmap,src:&Bitmap,y:u32,dx:i64,dy:i64)->Self{
         let y=i128::from(y);let rx=-i128::from(dx);let ry=y-i128::from(dy);
@@ -440,13 +439,17 @@ pub fn work_bound(template:Template,opt:RefinementOptions)->Result<u64>{
 /// bit shares the GR bank with explicit pixels. No row copying.
 pub fn decode_bitmap(src:&Bitmap,neighborhood:&Neighborhood,opt:RefinementOptions,
     bank:&mut ContextBank,decoder:&mut Decoder<'_>,work_limit:u64)->Result<DecodedRefinement>{
+    decode_bitmap_impl(src,neighborhood,opt,bank,decoder,work_limit,true)
+}
+fn decode_bitmap_impl(src:&Bitmap,neighborhood:&Neighborhood,opt:RefinementOptions,
+    bank:&mut ContextBank,decoder:&mut Decoder<'_>,work_limit:u64,use_rolling:bool)->Result<DecodedRefinement>{
     let template=neighborhood.template();
     if bank.template!=template{return Err(Error::Invalid("JBIG2 GR context template"));}
     let work=work_bound(template,opt)?;
     if work>work_limit.min(MAX_REFINEMENT_WORK){return Err(Error::Limit("JBIG2 refinement work"));}
     let mut image=Bitmap::new(opt.width,opt.height,false)?;
     let mut stats=RefinementStats{explicit_pixels:0,implicit_pixels:0,typical_rows:0,decisions:0,work_bound:work};
-    let nominal=*neighborhood==Neighborhood::nominal(template);
+    let nominal=use_rolling&&*neighborhood==Neighborhood::nominal(template);
     let mut ltp=false;
     for y in 0..opt.height{
         if opt.typical_prediction{
@@ -455,17 +458,19 @@ pub fn decode_bitmap(src:&Bitmap,neighborhood:&Neighborhood,opt:RefinementOption
             ltp^=sltp;
             if ltp{stats.typical_rows+=1;}
         }
+        let mut rolling=nominal.then(||RollingContext::new(&image,src,y,opt.dx,opt.dy));
         for x in 0..opt.width{
             let predicted=if ltp{typical_pixel(src,x,y,opt.dx,opt.dy)}else{None};
             let bit=if let Some(v)=predicted{
                 stats.implicit_pixels+=1;v
             }else{
-                let cx=if nominal{nominal_context(template,&image,src,x,y,opt.dx,opt.dy)}else{neighborhood.context(&image,src,x,y,opt.dx,opt.dy)?};
+                let cx=if let Some(ref roll)=rolling{roll.context(template)}else{neighborhood.context(&image,src,x,y,opt.dx,opt.dy)?};
                 let v=decoder.decode(&mut bank.entries[cx])?!=0;
                 stats.explicit_pixels+=1;
                 stats.decisions+=1;v
             };
             image.set(x,y,bit)?;
+            if let Some(ref mut roll)=rolling{roll.advance(&image,src,x,bit);}
         }
     }
     Ok(DecodedRefinement{bitmap:image,stats})
@@ -509,6 +514,26 @@ mod decode_tests{
     fn check(d:&DecodedRefinement,pixels:&[u8],explicit:u64,implicit:u64,rows:u32,decisions:usize){
         assert_eq!(d.bitmap.packed(),pixels);
         assert_eq!((d.stats.explicit_pixels,d.stats.implicit_pixels,d.stats.typical_rows,d.stats.decisions),(explicit,implicit,rows,decisions));
+    }
+    #[test]
+    fn refinement_production_rolling_matches_general_decode(){
+        for (data,n,o,limit) in [
+            (&A[..],Neighborhood::nominal(Template::T0),opts(7,0,0,false),42),
+            (&B[..],Neighborhood::nominal(Template::T1),opts(8,1,-1,true),37),
+            (&C[..],relocated(),opts(7,0,0,true),38),
+            (&[255,172][..],Neighborhood::nominal(Template::T1),
+                RefinementOptions{width:9,height:1,dx:i64::MAX,dy:i64::MIN,typical_prediction:true},1),
+        ]{
+            let s=src();let mut a=ContextBank::new(n.template()).unwrap();
+            let mut b=ContextBank::new(n.template()).unwrap();
+            let mut da=Decoder::new(data,limit).unwrap();
+            let mut db=Decoder::new(data,limit).unwrap();
+            let x=decode_bitmap(&s,&n,o,&mut a,&mut da,MAX_REFINEMENT_WORK).unwrap();
+            let y=decode_bitmap_impl(&s,&n,o,&mut b,&mut db,MAX_REFINEMENT_WORK,false).unwrap();
+            assert_eq!(x,y);assert_eq!(a,b);
+            assert!(da.decode(&mut Context::default()).is_err());
+            assert!(db.decode(&mut Context::default()).is_err());
+        }
     }
     #[test]
     fn refinement_decode_t0_explicit(){
