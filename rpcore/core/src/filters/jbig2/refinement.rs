@@ -175,6 +175,14 @@ impl RollingContext{
         }
     }
     #[inline]
+    fn prediction(&self)->Option<bool>{
+        match (self.top,self.mid,self.bottom){
+            (0,0,0)=>Some(false),
+            (7,7,7)=>Some(true),
+            _=>None,
+        }
+    }
+    #[inline]
     fn advance(&mut self,dst:&Bitmap,src:&Bitmap,x:u32,bit:bool){
         let next=i128::from(x)+2;
         let r=self.rx+2;
@@ -200,6 +208,7 @@ fn refinement_rolling_context_matches_general(){
                         let mut roll=RollingContext::new(&dst,&src,y,dx,dy);
                         for x in 0..w{
                             assert_eq!(roll.context(template),n.context(&dst,&src,x,y,dx,dy).unwrap());
+                            assert_eq!(roll.prediction(),typical_pixel(&src,x,y,dx,dy));
                             let bit=(x*13+y*7)%5<2;
                             dst.set(x,y,bit).unwrap();
                             roll.advance(&dst,&src,x,bit);
@@ -460,7 +469,10 @@ fn decode_bitmap_impl(src:&Bitmap,neighborhood:&Neighborhood,opt:RefinementOptio
         }
         let mut rolling=nominal.then(||RollingContext::new(&image,src,y,opt.dx,opt.dy));
         for x in 0..opt.width{
-            let predicted=if ltp{typical_pixel(src,x,y,opt.dx,opt.dy)}else{None};
+            let predicted=if ltp{
+                if let Some(ref roll)=rolling{roll.prediction()}
+                else{typical_pixel(src,x,y,opt.dx,opt.dy)}
+            }else{None};
             let bit=if let Some(v)=predicted{
                 stats.implicit_pixels+=1;v
             }else{
@@ -533,6 +545,39 @@ mod decode_tests{
             assert_eq!(x,y);assert_eq!(a,b);
             assert!(da.decode(&mut Context::default()).is_err());
             assert!(db.decode(&mut Context::default()).is_err());
+        }
+    }
+    #[test]
+    fn refinement_full_decode_paired_performance(){
+        if std::env::var_os("RPCORE_REFINEMENT_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        let s=src();
+        for (data,n,o,limit) in [
+            (&A[..],Neighborhood::nominal(Template::T0),opts(7,0,0,false),42),
+            (&B[..],Neighborhood::nominal(Template::T1),opts(8,1,-1,true),37),
+        ]{
+            let run=|rolling:bool|{
+                let start=Instant::now();
+                let mut hash=0u64;
+                for _ in 0..4096{
+                    let mut bank=ContextBank::new(n.template()).unwrap();
+                    let mut decoder=Decoder::new(black_box(data),limit).unwrap();
+                    let out=decode_bitmap_impl(&s,&n,o,&mut bank,&mut decoder,MAX_REFINEMENT_WORK,rolling).unwrap();
+                    for &b in black_box(out.bitmap.packed()){hash=hash.rotate_left(5)^u64::from(b);}
+                    black_box(&bank);
+                }
+                (start.elapsed().as_nanos(),black_box(hash))
+            };
+            let mut fast=Vec::new();let mut general=Vec::new();
+            for i in 0..9{
+                let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+                assert_eq!(a.1,b.1);
+                if i>0{fast.push(a.0);general.push(b.0);}
+            }
+            fast.sort_unstable();general.sort_unstable();
+            let a=(fast[3]+fast[4])/2;let b=(general[3]+general[4])/2;
+            assert!(a>0&&b>0);
+            println!("Refinement full decode {:?}: rolling_ns {a} general_ns {b} speedup {:.4} trials 8 bitmaps_per_trial 4096",n.template(),b as f64/a as f64);
         }
     }
     #[test]
