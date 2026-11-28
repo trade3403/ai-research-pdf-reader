@@ -761,3 +761,38 @@ fn half_joint_oracle(pe:&[FeatureMaskOverride],flow:GposHorizontalFlow,
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/half-chain-native.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
+
+
+#[test]fn half_chain_joint_resource_and_scope_gates(){
+    let t="क्क्त";let (r,m,n)=indic_inputs(t);let before=r.clone();
+    let a=r.glyphs()[0].glyph_id;let h=r.glyphs()[1].glyph_id;
+    let mut sb=dual_one_feature(*b"half",4,0,&[1,8,1,14,1,1,a,1,4,20,2,h]);
+    sb[12..16].copy_from_slice(b"dev2");
+    let pb=dual_one_feature(*b"kern",1,0,&[1,8,4,10,1,1,20]);
+    let sl=parse_gsub_layout(&sb,Default::default()).unwrap();
+    let pl=parse_gpos_layout(&pb,Default::default()).unwrap();
+    let sp=build_gsub_base_plan(&sl,*b"dev2",None,&[*b"half"],Default::default()).unwrap().unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"DFLT",None,&[*b"kern"],Default::default()).unwrap().unwrap();
+    let gs=compile_gsub_plan_program(&sb,&sp,n,None,Default::default()).unwrap();
+    let gp=compile_gpos_plan_program(&pb,&pp,n,None,Default::default()).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let ps=[ShapeStageSpec{features:vec![0]}];
+    let run=|text:&str,source:&SourceRun,limits,probe,work|{
+        let pm=GposScalarFeatureMasks::build(&pp,source.scalars().len(),&[],Default::default())?;
+        execute_half_chain_joint(&sl,&gs,&gp,source,&m,
+            IndicJointRequest{text,properties:&properties,scripts:&scripts,reorder:Default::default()},
+            LTR,limits,probe,JointPositionStages{masks:&pm,specs:&ps,
+                limits:JointStageLimits{max_mask_work:work,..Default::default()}})
+    };
+    assert!(matches!(run(t,&r,JointShapeLimits{max_output_glyphs:4,..Default::default()},
+        Default::default(),100),Err(Error::Limit(_))));
+    assert!(matches!(run(t,&r,Default::default(),IndicProbeLimits{max_evidence_work:12,..Default::default()},100),Err(Error::Limit(_))));
+    assert!(run(t,&r,Default::default(),IndicProbeLimits{max_evidence_work:13,..Default::default()},100).is_ok());
+    assert!(matches!(run(t,&r,Default::default(),IndicProbeLimits{stages:JointStageLimits{max_mask_work:0,..Default::default()},..Default::default()},100),Err(Error::Limit(_))));
+    assert!(matches!(run(t,&r,Default::default(),Default::default(),7),Err(Error::Limit(_))));
+    for text in ["क्क्ति","र्क्त","क्क्त्","क्क्त क्त","क्\u{200d}क्त","क़्क्त"]{
+        let (source,_,_)=indic_inputs(text);
+        assert!(matches!(run(text,&source,Default::default(),Default::default(),100),Err(Error::Unsupported(_))),"{text}");
+    }
+    assert_eq!(r,before);
+}
