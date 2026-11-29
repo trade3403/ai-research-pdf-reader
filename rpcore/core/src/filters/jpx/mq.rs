@@ -122,16 +122,12 @@ impl<'a> Decoder<'a>{
             lps=self.a<qe;
         }
         cx.packed=if lps{(entry>>24) as u8}else{(entry>>16) as u8};
-        // Common one-bit normalization: avoid entering the loop when
-        // the interval and buffered bit count permit a single shift.
-        if self.a>=0x4000&&self.ct!=0{
-            self.a<<=1;self.c<<=1;self.ct-=1;
-        }else{self.renorm();}
+        self.renorm();
         Ok(m^u8::from(lps))
     }
     #[cfg(test)]
     #[inline]
-    fn decode_loop_normalization(&mut self,cx:&mut Context)->Result<u8>{
+    fn decode_one_bit_normalization(&mut self,cx:&mut Context)->Result<u8>{
         if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
         self.left-=1;
         let entry=COMPACT_STATES[usize::from(cx.packed)];
@@ -150,7 +146,11 @@ impl<'a> Decoder<'a>{
             lps=self.a<qe;
         }
         cx.packed=if lps{(entry>>24) as u8}else{(entry>>16) as u8};
-        self.renorm();
+        // Common one-bit normalization: avoid entering the loop when
+        // the interval and buffered bit count permit a single shift.
+        if self.a>=0x4000&&self.ct!=0{
+            self.a<<=1;self.c<<=1;self.ct-=1;
+        }else{self.renorm();}
         Ok(m^u8::from(lps))
     }
     #[cfg(test)]
@@ -658,11 +658,11 @@ mod tests{
                 let start=Instant::now();
                 if merged{
                     for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
-                        *bit=d.decode(&mut contexts[i]).unwrap();
+                        *bit=d.decode_one_bit_normalization(&mut contexts[i]).unwrap();
                     }
                 }else{
                     for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
-                        *bit=d.decode_loop_normalization(&mut contexts[i]).unwrap();
+                        *bit=d.decode(&mut contexts[i]).unwrap();
                     }
                 }
                 (start.elapsed().as_nanos(),black_box(bits),contexts,d)
@@ -714,11 +714,11 @@ mod tests{
                     let mut x=Decoder::new(data,1024).unwrap();
                     let mut y=Decoder::new(data,1024).unwrap();
                     for _ in 0..1024{
-                        assert_eq!(x.decode(&mut a),y.decode_loop_normalization(&mut b));
+                        assert_eq!(x.decode(&mut a),y.decode_one_bit_normalization(&mut b));
                         assert_eq!(a,b);equal_registers(&x,&y);
                     }
                     assert!(x.decode(&mut a).is_err());
-                    assert!(y.decode_loop_normalization(&mut b).is_err());
+                    assert!(y.decode_one_bit_normalization(&mut b).is_err());
                     assert_eq!(a,b);equal_registers(&x,&y);
                 }
             }
