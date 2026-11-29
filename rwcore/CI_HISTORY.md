@@ -664,3 +664,6 @@ CI #274: a1ec84f7eb4fc4f527a45cf2f55310e3ffc778c0, https://github.com/trade3403/
 
 
 CI #275: 06ba9d2c7836e4b519f57f3e71ccee5c811593af, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46226395441, exact SHA three raw logs; 1615/platform, 4845 total, zero failed/ignored; Release Ubuntu 11.06s, Windows 21.42s, macOS 23.04s. Native variant with synthetic nonzero GPOS masks and limits passed.
+
+
+CI #276: f593fee96d2c0dba42d256daf30ae28ef6073d8c, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46228613413, exact SHA three raw logs; 1615/platform, 4845 total, zero failed/ignored; Release Ubuntu 17.07s, Windows 17.17s, macOS 14.80s. HB diagnostic 3 rows, IDs exact 1/3, full exact 0/3. Second row advance max error 73, origin max error 137; first and third rows matra/Reph IDs differ. Third row numerical widths/origins equal despite different IDs.

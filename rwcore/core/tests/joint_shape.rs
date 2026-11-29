@@ -1082,3 +1082,41 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     vl.expansion.context.max_glyphs=5;
     assert!(run(&[],LTR,vl).is_ok());
 }
+
+
+// Native positioning feature isolation: preserve the same substituted
+// occurrence sequence and measure each optional feature independently.
+#[test]fn mixed_matra_native_spacing_feature_diagnostics(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let mut report=String::new();
+    for tag in [*b"kern",*b"dist",*b"abvm",*b"blwm"]{
+        let name=std::str::from_utf8(&tag).unwrap();
+        let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[tag],Default::default()).unwrap().unwrap();
+        if pp.unavailable_tags.contains(&tag){
+            report.push_str(&format!("INDIC_SPACING {name} unavailable\n"));continue;
+        }
+        let ps=vec![ShapeStageSpec{features:pp.features.clone()}];
+        let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+        for (t,expected) in [("र्क्ति",vec![555,232,71,506]),("र्क्क्ति",vec![556,232,232,71,506]),("र्स्ति",vec![553,256,71,506])]{
+            let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+                positioning_tags:&[tag],alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+            match shape_font_face_mixed_matra_variant(face,o,Default::default(),position,
+                IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default(),Default::default()){
+                Ok(x)=>{
+                    let x=x.shaped.shaped;
+                    assert_eq!(x.substitution.expansion.execution.glyphs,expected);
+                    let advances:Vec<_>=x.design_advances.iter().zip(&x.positioning.adjustments)
+                        .map(|(w,a)|w.0+a.design.x_advance).collect();
+                    let delta:Vec<_>=x.positioning.adjustments.iter().map(|a|a.design.x_advance).collect();
+                    report.push_str(&format!("INDIC_SPACING {name} {t} advances={advances:?} delta={delta:?} origins={:?}\n",x.positioning.design_origins));
+                }
+                Err(Error::Unsupported(reason))=>report.push_str(&format!("INDIC_SPACING {name} {t} excluded {reason}\n")),
+                Err(e)=>panic!("native spacing {name} {t}: {e:?}"),
+            }
+        }
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/indic-spacing-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}

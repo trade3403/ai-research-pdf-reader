@@ -103,6 +103,13 @@ jobs:
         run: |
           cat target/matra-variant-native.txt
           test "$(grep -c '^MATRA_VARIANT ' target/matra-variant-native.txt)" -eq 3
+      - name: Report native Indic spacing isolation
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cat target/indic-spacing-native.txt
+          for feature in kern dist abvm blwm; do
+            grep -q "^INDIC_SPACING $feature " target/indic-spacing-native.txt
+          done
       - name: Build
         run: cargo +stable build --locked --workspace --release
       - name: HarfBuzz external GPOS reference (test only)
