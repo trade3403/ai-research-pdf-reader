@@ -93,6 +93,11 @@ jobs:
         run: |
           cat target/mixed-chain-native.txt
           test "$(grep -c '^MIXED_CHAIN_NATIVE ' target/mixed-chain-native.txt)" -eq 3
+      - name: Report native matra context inventory
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cat target/matra-context-native.txt
+          test "$(grep -c '^MATRA_CONTEXT ' target/matra-context-native.txt)" -eq 6
       - name: Build
         run: cargo +stable build --locked --workspace --release
       - name: HarfBuzz external GPOS reference (test only)

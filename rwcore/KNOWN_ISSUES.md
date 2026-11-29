@@ -785,3 +785,8 @@ C4.6h11b: explicit nominal matra-first, Reph-last mixed joint permutation, inver
 CI #269: 46aad0e6b78a3ce934d59c24148433e3511d738b, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46209270268, exact SHA all three raw logs; 1608/platform, 4824 total, zero failed/ignored; Release Ubuntu 16.85s, Windows 29.13s, macOS 16.72s. Mandatory native matra joint permutation and origins passed all platforms.
 
 C4.6h11c: mandatory synthetic mixed matra nonzero GPOS oracle, independent scalar overrides for matra, each Half, Reph and base; both flows, exact permutation/inverse and provenance, nominal metrics and adjusted origins; evidence budget boundary 20/21. Expected 1609/platform, 4827 total; CI pending, no local compile. Next investigate contextual matra variants and independent native reference. Full Indic and Reph abvm attachment remain open. No production dependency.
+
+
+CI #270: 1222150c6ecdc2108b916f587185275782653b89, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46211778381, exact SHA three raw logs; 1609/platform, 4827 total, zero failed/ignored; Release Ubuntu 13.38s, Windows 28.36s, macOS 14.20s. Mixed matra synthetic masks, origins and evidence boundary passed.
+
+C4.6h12a: independent native GSUB FeatureList/LookupList inventory for pres/abvs/blws/psts/haln/calt with selected dev2 default roots, kinds, flags and subtable counts; compare raw indices with parsed plan; CI prints six diagnostic rows. This is discovery, not contextual matra selection. Expected 1610/platform, 4830 total; CI pending, no local compile. Next inspect actual roots and construct bounded post-reorder contextual variant oracle. Full Indic and native Reph attachment remain open. No production dependency.

@@ -207,3 +207,45 @@ fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<Mas
         assert!(matches!(probe_devanagari_mixed_prebase_matra(&layout,&program,&r,t,&p,&s,Default::default()),Err(Error::Unsupported(_))),"{t}");
     }
 }
+
+
+// Independent native inventory: read the raw FeatureList and LookupList,
+// then compare selected LangSys roots with the parsed plan. No claim that
+// a lookup is applicable to a particular matra merely from its type.
+#[test]fn native_matra_context_feature_inventory(){
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();
+    let u=|at:usize|usize::from(u16::from_be_bytes([b[at],b[at+1]]));
+    let fl=u(6);let ll=u(8);
+    let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let mut report=String::new();
+    for tag in [*b"pres",*b"abvs",*b"blws",*b"psts",*b"haln",*b"calt"]{
+        let name=std::str::from_utf8(&tag).unwrap();
+        let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[tag],Default::default()).unwrap().unwrap();
+        let mut raw=Vec::new();
+        for i in 0..u(fl){
+            let at=fl+2+6*i;
+            if b[at..at+4]!=tag{continue;}
+            let ft=fl+u(at+4);
+            for j in 0..u(ft+2){let id=u(ft+4+2*j);assert!(id<u(ll));raw.push(id);}
+        }
+        let mut roots=Vec::new();
+        for &id in &plan.features{
+            let id=id as usize;
+            assert!(id<u(fl));
+            let at=fl+2+6*id;
+            if b[at..at+4]!=tag{continue;}
+            let ft=fl+u(at+4);
+            for j in 0..u(ft+2){
+                let root=u(ft+4+2*j);assert!(raw.contains(&root));
+                assert!(plan.lookups.iter().any(|x|x.index as usize==root));
+                let lookup=ll+u(ll+2+2*root);
+                roots.push((root,u(lookup),u(lookup+2),u(lookup+4)));
+            }
+        }
+        assert_eq!(roots.is_empty(),plan.unavailable_tags.contains(&tag));
+        report.push_str(&format!("MATRA_CONTEXT {name} raw={raw:?} selected={roots:?}\n"));
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-context-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
