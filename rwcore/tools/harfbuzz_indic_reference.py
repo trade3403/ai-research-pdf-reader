@@ -75,8 +75,25 @@ def expanded(input_path, report_path, hb, data):
         rows.append(row)
         print("INDIC_EXPANDED", json.dumps(row, ensure_ascii=False), flush=True)
     assert len(rows)==20 and len({r["text"] for r in rows})==20
-    assert all(r.get("exact") for r in rows[:3])
-    report_path.write_text(json.dumps(dict(scope="expanded diagnostic only", rows=rows),ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    # Freeze every independently verified case from CI #291, not merely the first three.
+    pending = {"र्त्ति", "र्द्ति", "र्क्र्ति"}
+    assert pending <= {r["text"] for r in rows}
+    failures = [r["text"] for r in rows if r["text"] not in pending and not r.get("exact")]
+    for row in rows:
+        ref = row["reference"]
+        pen = [0, 0]
+        offsets = []
+        for origin, advance in zip(ref["origins"], ref["advances"]):
+            offsets.append([origin[0]-pen[0], origin[1]-pen[1]])
+            pen = [pen[0]+advance[0], pen[1]+advance[1]]
+        row["reference_offsets"] = offsets
+        row["reference_nonzero_offset"] = any(x or y for x,y in offsets)
+        if row["text"] in pending:
+            print("INDIC_PENDING", json.dumps(row, ensure_ascii=False), flush=True)
+    assert any(r["reference_nonzero_offset"] for r in rows)
+    report_path.write_text(json.dumps(dict(scope="17 retained exact gates; 3 pending diagnostic cases", exact=sum(bool(r.get("exact")) for r in rows), admitted=sum(r["status"]=="admitted" for r in rows), failures=failures, rows=rows),ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    if failures:
+        raise SystemExit("Indic expanded exact gate failed: "+", ".join(failures))
 
 def main():
     p = argparse.ArgumentParser()
