@@ -298,7 +298,7 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
     decode_arithmetic_impl(header,payload,work_limit,true)
 }
 fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
-    decode_arithmetic_reconstruction::<true,true,true,false>(header,payload,work_limit,use_rolling)
+    decode_arithmetic_reconstruction::<true,true,true,true>(header,payload,work_limit,use_rolling)
 }
 fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const COMBINED:bool,const ROW_REGISTER:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     use super::qm::{Context,Decoder};
@@ -338,7 +338,7 @@ fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const 
         if nominal{
             let mut row=NominalRow::new(&image,y,template);
             if PACKED&&PREFETCH&&COMBINED&&ROW_REGISTER{
-                // Candidate: retain the complete causal context across byte
+                // Retain the complete causal context across byte
                 // boundaries; completed-row history is immutable.
                 let (mask,p,o)=row.combined_masks();
                 let mut cx=row.context();
@@ -566,8 +566,8 @@ mod tests{
                     let b=decode_arithmetic_impl(header.clone(),&payload,MAX_GENERIC_WORK,false).unwrap();
                     let packed_history_scalar=decode_arithmetic_reconstruction::<true,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
                     let separate=decode_arithmetic_reconstruction::<true,true,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
-                    let row_register=decode_arithmetic_reconstruction::<true,true,true,true>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
-                    assert_eq!(a,row_register);
+                    let byte_register=decode_arithmetic_reconstruction::<true,true,true,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    assert_eq!(a,byte_register);
                     assert_eq!(a,separate);
                     assert_eq!(a,packed_history_scalar);
                     assert_eq!(a,scalar);
