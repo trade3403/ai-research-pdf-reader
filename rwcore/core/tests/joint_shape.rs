@@ -990,6 +990,7 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     let ps=if pp.features.is_empty(){vec![]}else{vec![ShapeStageSpec{features:pp.features.clone()}]};
     let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
     let metrics=parse_font_metrics(face,Default::default()).unwrap();
+    let mut report=String::new();
     for (t,selected) in [("र्क्ति",555),("र्क्क्ति",556),("र्स्ति",553)]{
         for flow in [LTR,RTL]{
             let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
@@ -1009,6 +1010,13 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
             assert_eq!(x.shaped.provenance.glyphs()[n-2].sources(),&[scalar_count-2]);
             assert_eq!(x.shaped.provenance.glyphs()[n-1].sources(),&[0,1]);
             assert_eq!(x.glyph_masks[0],0);assert_eq!(x.glyph_masks[n-2],0);
+            if flow==LTR{
+                let ids=x.shaped.substitution.expansion.execution.glyphs.iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",");
+                let widths=x.shaped.design_advances.iter().map(|v|v.0.to_string()).collect::<Vec<_>>().join(",");
+                let origins=x.shaped.positioning.design_origins.iter().map(|v|format!("{}:{}",v.0,v.1)).collect::<Vec<_>>().join(",");
+                let sources=x.shaped.provenance.glyphs().iter().map(|g|g.sources().iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join(";");
+                report.push_str(&format!("{t}\t{ids}\t{widths}\t{origins}\t{sources}\n"));
+            }
             let mut pen=0;
             for (i,g) in x.shaped.provenance.glyphs().iter().enumerate(){
                 if i>0&&i<n-2{assert_eq!(g.sources(),&[2*i,2*i+1]);}
@@ -1020,6 +1028,8 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
             }
         }
     }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-joint-reference.tsv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
 
 
