@@ -220,6 +220,9 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
     decode_arithmetic_impl(header,payload,work_limit,true)
 }
 fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
+    decode_arithmetic_reconstruction::<true>(header,payload,work_limit,use_rolling)
+}
+fn decode_arithmetic_reconstruction<const PACKED:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     use super::qm::{Context,Decoder};
     let (neighborhood,typical_prediction)=match header.coding{
         Coding::Arithmetic{neighborhood,typical_prediction}=>(neighborhood,typical_prediction),
@@ -260,9 +263,9 @@ fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_
             for x in 0..r.width{
                 let bit=decoder.decode(&mut contexts[row.context()])?!=0;
                 decisions+=1;
-                if bit{byte|=0x80u8>>(x%8);}
+                if PACKED{if bit{byte|=0x80u8>>(x%8);}}else{image.set(x,y,bit)?;}
                 row.advance(&image,x,y,bit);
-                if x%8==7||x+1==r.width{
+                if PACKED&&(x%8==7||x+1==r.width){
                     image.write_row_byte(y,x/8,byte)?;
                     byte=0;
                 }
@@ -350,9 +353,9 @@ mod tests{
                     region:RegionInfo{width:1024,height:768,x:0,y:0,op:bitmap::ComposeOp::Or},
                     coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
                 };
-                let run=|rolling:bool|{
+                let run=|packed:bool|{
                     let start=Instant::now();
-                    let d=decode_arithmetic_impl(header.clone(),black_box(&payload),MAX_GENERIC_WORK,rolling).unwrap();
+                    let d=if packed{decode_arithmetic_reconstruction::<true>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
                     (start.elapsed().as_nanos(),black_box(d))
                 };
                 let mut rolling=Vec::new();let mut general=Vec::new();
@@ -366,7 +369,7 @@ mod tests{
                 rolling.sort_unstable();general.sort_unstable();
                 let a=(rolling[2]+rolling[3])/2;let b=(general[2]+general[3])/2;
                 assert!(a>0&&b>0);
-                println!("Generic full decode {:?} tp {}: rolling_ns {a} general_ns {b} speedup {:.4} trials 6 pixels 786432",template,typical_prediction,b as f64/a as f64);
+                println!("Generic packed reconstruction {:?} tp {}: packed_ns {a} scalar_rolling_ns {b} speedup {:.4} trials 6 pixels 786432",template,typical_prediction,b as f64/a as f64);
             }
         }
     }
@@ -381,7 +384,9 @@ mod tests{
                         coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
                     };
                     let a=decode_arithmetic_body(header.clone(),&payload,MAX_GENERIC_WORK).unwrap();
+                    let scalar=decode_arithmetic_reconstruction::<false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
                     let b=decode_arithmetic_impl(header,&payload,MAX_GENERIC_WORK,false).unwrap();
+                    assert_eq!(a,scalar);
                     assert_eq!(a,b);
                 }
             }
