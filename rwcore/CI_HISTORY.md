@@ -649,3 +649,6 @@ CI #269: 46aad0e6b78a3ce934d59c24148433e3511d738b, https://github.com/trade3403/
 
 
 CI #270: 1222150c6ecdc2108b916f587185275782653b89, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46211778381, exact SHA three raw logs; 1609/platform, 4827 total, zero failed/ignored; Release Ubuntu 13.38s, Windows 28.36s, macOS 14.20s. Mixed matra synthetic masks, origins and evidence boundary passed.
+
+
+CI #271: e8a2e8d6c12c465541148d77ffcaca2ec2c39652, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46214202108, exact SHA three raw logs; 1610/platform, 4830 total, zero failed/ignored; Release Ubuntu 13.17s, Windows 28.28s, macOS 15.88s. Native pres seven roots (40,68,121,41,39,46,85), abvs 19, blws/psts 7 each, haln/calt absent.

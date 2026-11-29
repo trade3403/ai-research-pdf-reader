@@ -249,3 +249,36 @@ fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<Mas
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-context-native.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
+
+
+#[test]fn prebase_matra_variant_single_scope_oracle(){
+    let (_,n)=source("र्क्ति");
+    for (tag,from,to,accepted) in [(*b"pres",20,22,true),(*b"pres",21,22,false),(*b"half",20,22,false)]{
+        let b=fixture(tag,1,&[2,8,1,to,1,1,from]);
+        let layout=parse_gsub_layout(&b,Default::default()).unwrap();
+        let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[tag],Default::default()).unwrap().unwrap();
+        let program=compile_gsub_plan_program(&b,&plan,n,None,Default::default()).unwrap();
+        let result=probe_prebase_matra_variant(&layout,&program,&[20,21,23],Default::default());
+        if accepted{assert_eq!(result.unwrap(),22);}else{assert!(matches!(result,Err(Error::Unsupported(_))));}
+    }
+}
+#[test]fn native_prebase_matra_variant_scope(){
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let (_,n)=source("र्क्ति");
+    let gd=face.table(*b"GDEF").map(|b|parse_gdef_with_mark_set_limits(b,n,Default::default(),Default::default()).unwrap());
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
+    let program=compile_gsub_plan_program(b,&plan,n,gd.as_ref(),Default::default()).unwrap();
+    let mut report=String::new();
+    for (t,tail) in [("र्क्ति",vec![232,71,506]),("र्क्क्ति",vec![232,232,71,506]),("र्स्ति",vec![256,71,506])]{
+        let (r,_)=source(t);let nominal=r.glyphs().last().unwrap().glyph_id;
+        let mut ids=vec![nominal];ids.extend(tail);
+        match probe_prebase_matra_variant(&layout,&program,&ids,Default::default()){
+            Ok(v)=>report.push_str(&format!("MATRA_VARIANT {t} nominal={nominal} selected={v}\n")),
+            Err(Error::Unsupported(reason))=>report.push_str(&format!("MATRA_VARIANT {t} excluded {reason}\n")),
+            Err(e)=>panic!("unexpected matra variant error: {e:?}"),
+        }
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-variant-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}

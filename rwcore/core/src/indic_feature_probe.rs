@@ -327,3 +327,28 @@ fn mixed_chain_impl(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
     }
     Ok(result)
 }
+
+
+/// Conservative post-reorder pres probe: only the first glyph may change
+/// in the accepted net result. Structural edits are excluded.
+pub fn probe_prebase_matra_variant(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
+    glyphs:&[u16],limits:GsubProgramExecLimits)->Result<u16,Error>{
+    let plan=program.validated_plan().ok_or(Error::Invalid("Matra variant plan"))?;
+    if !matches!(&plan.script,b"dev2"|b"deva")||plan.features.is_empty()||
+        !plan.unavailable_tags.is_empty()||glyphs.len()<2{
+        return Err(Error::Unsupported("Matra variant scope"));
+    }
+    if plan.features.len()>64{return Err(Error::Limit("Matra variant features"));}
+    for &id in &plan.features{
+        if layout.features.get(id as usize).ok_or(Error::Invalid("Matra variant feature index"))?.tag!=*b"pres"{
+            return Err(Error::Unsupported("Matra variant unrelated feature"));
+        }
+    }
+    let out=execute_gsub_program(program,glyphs,&[],limits)?;
+    let ids=&out.expansion.execution.glyphs;
+    if out.ligatures!=0||out.removed_glyphs!=0||out.expansion.multiple_matches!=0||
+        out.expansion.inserted_glyphs!=0||ids.len()!=glyphs.len()||ids[1..]!=glyphs[1..]{
+        return Err(Error::Unsupported("Matra variant nonlocal or structural edit"));
+    }
+    Ok(ids[0])
+}
