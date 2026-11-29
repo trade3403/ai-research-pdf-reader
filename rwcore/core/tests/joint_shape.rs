@@ -1021,3 +1021,54 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
         }
     }
 }
+
+
+#[test]fn mixed_matra_variant_native_with_synthetic_gpos_masks_and_limits(){
+    let t="र्क्क्ति";let (r,m,n)=indic_inputs(t);
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let sb=face.table(*b"GSUB").unwrap();
+    let sl=parse_gsub_layout(sb,Default::default()).unwrap();
+    let gd=face.table(*b"GDEF").map(|b|parse_gdef_with_mark_set_limits(b,n,Default::default(),Default::default()).unwrap());
+    let sp=build_gsub_base_plan(&sl,*b"dev2",None,&[*b"rphf",*b"half"],Default::default()).unwrap().unwrap();
+    let vp=build_gsub_base_plan(&sl,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
+    let gs=compile_gsub_plan_program(sb,&sp,n,gd.as_ref(),Default::default()).unwrap();
+    let variant=compile_gsub_plan_program(sb,&vp,n,gd.as_ref(),Default::default()).unwrap();
+    let pb=dual_one_feature(*b"kern",1,0,&[1,8,4,10,1,3,232,506,556]);
+    let pl=parse_gpos_layout(&pb,Default::default()).unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"DFLT",None,&[*b"kern"],Default::default()).unwrap().unwrap();
+    let gp=compile_gpos_plan_program(&pb,&pp,n,None,Default::default()).unwrap();
+    let ps=[ShapeStageSpec{features:vec![0]}];
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let run=|overrides:&[FeatureMaskOverride],flow,vl:GsubProgramExecLimits|{
+        let pm=GposScalarFeatureMasks::build(&pp,8,overrides,Default::default())?;
+        execute_mixed_matra_variant_joint(&sl,&gs,&gp,&r,&m,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},
+            flow,Default::default(),Default::default(),
+            JointPositionStages{masks:&pm,specs:&ps,limits:Default::default()},&variant,vl)
+    };
+    for flow in [LTR,RTL]{
+        for (overrides,delta) in [(vec![],[10,10,10,0,10]),(vec![dual_disable(0,7,8)],[0,10,10,0,10]),
+            (vec![dual_disable(0,3,4)],[10,0,10,0,10]),(vec![dual_disable(0,4,5)],[10,10,0,0,10]),
+            (vec![dual_disable(0,1,2)],[10,10,10,0,0])]{
+            let x=run(&overrides,flow,Default::default()).unwrap();
+            assert_eq!(x.logical_glyphs,vec![506,232,232,71,32]);
+            let out=x.shaped;
+            assert_eq!(out.substitution.expansion.execution.glyphs,vec![556,232,232,71,506]);
+            let sources=[&[7][..],&[2,3],&[4,5],&[6],&[0,1]];
+            assert_eq!(out.positioning.adjustments.iter().map(|a|a.design.x_advance).collect::<Vec<_>>(),delta.to_vec());
+            let mut pen=0;
+            for (i,g) in out.provenance.glyphs().iter().enumerate(){
+                assert_eq!(g.sources(),sources[i]);
+                let w=i32::from(m.glyph(g.glyph_id).unwrap().advance_width);
+                assert_eq!(out.design_advances[i],(w,0));
+                if flow==RTL{pen-=w+delta[i];}
+                assert_eq!(out.positioning.design_origins[i],(pen,0));
+                if flow==LTR{pen+=w+delta[i];}
+            }
+        }
+    }
+    let mut vl=GsubProgramExecLimits::default();vl.expansion.context.max_glyphs=4;
+    assert!(matches!(run(&[],LTR,vl),Err(Error::Limit(_))));
+    vl.expansion.context.max_glyphs=5;
+    assert!(run(&[],LTR,vl).is_ok());
+}

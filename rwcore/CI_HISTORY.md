@@ -658,3 +658,6 @@ CI #272: 71e902121fc4147849bb83d5b0ca859c1f1c5685, https://github.com/trade3403/
 
 
 CI #273: 6286bf981f1bbffa5d776780d49294cdd97d1538, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46221561286, exact SHA three raw logs; 1613/platform, 4839 total, zero failed/ignored; Release Ubuntu 14.41s, Windows 16.30s, macOS 14.15s. Chained contextual oracle passed; native variants 555/556/553 confirmed.
+
+
+CI #274: a1ec84f7eb4fc4f527a45cf2f55310e3ffc778c0, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46223917481, exact SHA three raw logs; 1614/platform, 4842 total, zero failed/ignored; Release Ubuntu 10.48s, Windows 19.28s, macOS 8.48s. Mandatory native variant joint metrics passed.
