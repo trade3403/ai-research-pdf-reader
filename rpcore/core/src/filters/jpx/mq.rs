@@ -404,6 +404,53 @@ mod tests{
         }
     }
     #[test]
+    fn mq_packed_table_paired_performance(){
+        if std::env::var_os("RPCORE_MQ_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        const N:usize=786432;
+        let mut rng=0x4d29ab17u32;
+        let mut data=Vec::with_capacity(131074);
+        for _ in 0..131072{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            data.push((rng>>24) as u8 & 0x7f);
+        }
+        data.extend_from_slice(&[255,172]);
+        for count in [1usize,94,8192]{
+            let mut schedule=Vec::with_capacity(N);
+            for _ in 0..N{
+                rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                schedule.push(((rng>>8) as usize)%count);
+            }
+            let run=|merged:bool|{
+                let mut d=Decoder::new(&data,N).unwrap();
+                let mut contexts:Vec<_>=(0..count).map(|_|Context::new(0,0).unwrap()).collect();
+                let mut bits=vec![0u8;N];
+                let start=Instant::now();
+                if merged{
+                    for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
+                        *bit=d.decode(&mut contexts[i]).unwrap();
+                    }
+                }else{
+                    for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
+                        *bit=d.decode_unpacked_transition(&mut contexts[i]).unwrap();
+                    }
+                }
+                (start.elapsed().as_nanos(),black_box(bits),contexts,d)
+            };
+            let mut merged=Vec::new();let mut previous=Vec::new();
+            for i in 0..7{
+                let (a,b)=if i%2==0{let a=run(true);let b=run(false);(a,b)}
+                    else{let b=run(false);let a=run(true);(a,b)};
+                assert_eq!(a.1,b.1);assert_eq!(a.2,b.2);equal_registers(&a.3,&b.3);
+                if i>0{merged.push(a.0);previous.push(b.0);}
+            }
+            merged.sort_unstable();previous.sort_unstable();
+            let a=(merged[2]+merged[3])/2;let b=(previous[2]+previous[3])/2;
+            assert!(a>0&&b>0);
+            println!("MQ packed table paired contexts {count}: table_ns {a} computed_ns {b} speedup {:.4} trials 6 decisions {N}",b as f64/a as f64);
+        }
+    }
+    #[test]
     fn packed_context_domain_and_transitions(){
         assert_eq!(std::mem::size_of::<Context>(),1);
         for state in 0..47u8{
