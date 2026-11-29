@@ -99,6 +99,14 @@ impl NominalRow{
     fn context(&self)->usize{
         self.left|(self.prev<<self.left_bits)|(self.older<<(self.left_bits+self.prev_bits))
     }
+    // All three windows occupy disjoint fields of one context word.
+    // A single shift plus a field-boundary mask advances them together.
+    fn combined_masks(&self)->(usize,u32,u32){
+        let p=self.left_bits;
+        let o=p+self.prev_bits;
+        let mask=(self.left_mask&!1)|((self.prev_mask&!1)<<p)|((self.older_mask&!1)<<o);
+        (mask,p,o)
+    }
     // Fetch eight entering history bits in MSB-first order. Completed
     // rows have canonical zero padding; never read across a row boundary.
     #[inline]
@@ -133,6 +141,29 @@ impl NominalRow{
         self.prev=((self.prev<<1)|sample(self.prev_base,x+self.prev_right))&self.prev_mask;
         if self.older_mask!=0{
             self.older=((self.older<<1)|sample(self.older_base,x+self.older_right))&self.older_mask;
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn generic_combined_context_exhaustive(){
+    let image=Bitmap::new(1,1,false).unwrap();
+    for t in [Template::T0,Template::T1,Template::T2,Template::T3]{
+        let mut row=NominalRow::new(&image,0,t);
+        let (mask,p,o)=row.combined_masks();
+        for cx in 0..t.context_count(){
+            for incoming in 0usize..8{
+                let older=incoming&4!=0&&row.older_mask!=0;
+                let prev=incoming&2!=0;
+                let bit=incoming&1!=0;
+                row.left=cx&row.left_mask;
+                row.prev=(cx>>p)&row.prev_mask;
+                row.older=(cx>>o)&row.older_mask;
+                row.advance_entering(bit,prev,older);
+                let combined=((cx<<1)&mask)|usize::from(bit)|
+                    (usize::from(prev)<<p)|(usize::from(older)<<o);
+                assert_eq!(combined,row.context());
+            }
         }
     }
 }
@@ -314,15 +345,29 @@ fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool>(heade
                     let mut byte=0u8;
                     let mut prev=if PREFETCH{row.entering_byte(&image,row.prev_base,i64::from(start)+1+row.prev_right)}else{0};
                     let mut older=if PREFETCH&&row.older_mask!=0{row.entering_byte(&image,row.older_base,i64::from(start)+1+row.older_right)}else{0};
-                    for x in start..end{
-                        let bit=decoder.decode(&mut contexts[row.context()])?!=0;
-                        decisions+=1;
-                        byte=(byte<<1)|u8::from(bit);
-                        if PREFETCH{
-                            row.advance_entering(bit,prev&0x80!=0,older&0x80!=0);
+                    if PREFETCH{
+                        let (mask,p,o)=row.combined_masks();
+                        let mut cx=row.context();
+                        for _ in start..end{
+                            let bit=decoder.decode(&mut contexts[cx])?!=0;
+                            decisions+=1;
+                            byte=(byte<<1)|u8::from(bit);
+                            cx=((cx<<1)&mask)|usize::from(bit)|
+                                ((usize::from(prev>>7))<<p)|
+                                ((usize::from(older>>7))<<o);
                             prev <<= 1;
                             older <<= 1;
-                        }else{row.advance(&image,x,y,bit);}
+                        }
+                        row.left=cx&row.left_mask;
+                        row.prev=(cx>>p)&row.prev_mask;
+                        row.older=(cx>>o)&row.older_mask;
+                    }else{
+                        for x in start..end{
+                            let bit=decoder.decode(&mut contexts[row.context()])?!=0;
+                            decisions+=1;
+                            byte=(byte<<1)|u8::from(bit);
+                            row.advance(&image,x,y,bit);
+                        }
                     }
                     byte <<= 8-(end-start);
                     image.write_row_byte(y,start/8,byte)?;
