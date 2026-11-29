@@ -1232,9 +1232,14 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
                     let x=out.shaped.shaped;
                     assert_eq!(x.substitution.expansion.execution.glyphs,ids);
                     assert!(x.provenance.ligature_trace_stats().is_some());
+                    if tag==*b"dist"{
+                        let widths:Vec<_>=x.design_advances.iter().zip(&x.positioning.adjustments).map(|(w,a)|w.0+a.design.x_advance).collect();
+                        let expected=match t{"र्क्ति"=>vec![259,536,570,0],"र्क्क्ति"=>vec![259,545,536,570,0],_=>vec![259,389,570,0]};
+                        assert_eq!(widths,expected);
+                    }
                     report.push_str(&format!("INDIC_ATTACHMENT {name} {t} admitted origins={:?} edges={:?}\n",x.positioning.design_origins,x.positioning.edges));
                 }
-                Err(Error::Unsupported(reason))=>report.push_str(&format!("INDIC_ATTACHMENT {name} {t} excluded {reason}\n")),
+                Err(Error::Unsupported(reason)) if tag!=*b"dist"=>report.push_str(&format!("INDIC_ATTACHMENT {name} {t} excluded {reason}\n")),
                 Err(e)=>panic!("Indic attachment {name} {t}: {e:?}"),
             }
         }

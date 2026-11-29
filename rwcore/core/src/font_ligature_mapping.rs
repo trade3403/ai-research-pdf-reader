@@ -64,10 +64,10 @@ fn map_logical_gpos_ligature_sources<'a>(glyphs:impl Iterator<Item=&'a crate::Tr
             }
             // A GSUB contraction need not be a GDEF ligature (e.g. Half
             // or Reph). Only contiguous, unambiguous contractions with
-            // an explicit Base/Mark class may pass as unmapped. Never
+            // a Base/Mark or Unclassified class may pass as unmapped. Never
             // manufacture a Type 5 parent or component identity.
             if class!=GdefGlyphClass::Ligature{
-                if !allow_nonligature||!matches!(class,GdefGlyphClass::Base|GdefGlyphClass::Mark)||
+                if !allow_nonligature||!matches!(class,GdefGlyphClass::Base|GdefGlyphClass::Mark|GdefGlyphClass::Unclassified)||
                     g.sources().windows(2).any(|w|w[0].checked_add(1)!=Some(w[1])){
                     return Err(Error::Unsupported("ligature mapping nonligature contraction"));
                 }
@@ -114,7 +114,7 @@ pub fn map_reordered_gpos_ligature_sources(ledger:&ProvenanceLedger,gdef:&Gdef,l
     map_reordered_sources_inner(ledger,gdef,l,false)
 }
 /// Opt-in mapping for Indic contractions whose final GDEF class is Base
-/// or Mark rather than Ligature. Strict GPOS attachment checks still apply.
+/// or Mark or Unclassified rather than Ligature. Strict GPOS attachment checks still apply.
 pub fn map_reordered_indic_gpos_sources(ledger:&ProvenanceLedger,gdef:&Gdef,l:LigatureMappingLimits)
     ->Result<Vec<GposLigatureSource>,Error>{
     map_reordered_sources_inner(ledger,gdef,l,true)

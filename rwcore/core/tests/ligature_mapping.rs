@@ -195,3 +195,17 @@ fn mark_ligature_bytes(c:u16)->Vec<u8>{
     gap.contract(&[0,2],20).unwrap();
     assert!(matches!(map_reordered_indic_gpos_sources(&gap,&gd,Default::default()),Err(Error::Unsupported(_))));
 }
+
+
+#[test]fn indic_unclassified_half_contraction_remains_unmapped(){
+    let (r,_,n)=setup("ABC");
+    let mut ledger=ProvenanceLedger::from_run_with_ligature_trace(&r,n,Default::default(),Default::default()).unwrap();
+    ledger.contract(&[0,1],20).unwrap();ledger.reorder(&[1,0]).unwrap();
+    let gd=gdef(n,21,22);
+    assert_eq!(gd.glyph_class(20),Some(GdefGlyphClass::Unclassified));
+    assert!(matches!(map_reordered_gpos_ligature_sources(&ledger,&gd,Default::default()),Err(Error::Unsupported(_))));
+    assert_eq!(map_reordered_indic_gpos_sources(&ledger,&gd,Default::default()).unwrap(),vec![GposLigatureSource::Unmapped;2]);
+    let mut gap=ProvenanceLedger::from_run_with_ligature_trace(&r,n,Default::default(),Default::default()).unwrap();
+    gap.contract(&[0,2],20).unwrap();
+    assert!(matches!(map_reordered_indic_gpos_sources(&gap,&gd,Default::default()),Err(Error::Unsupported(_))));
+}
