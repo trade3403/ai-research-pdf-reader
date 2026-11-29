@@ -816,3 +816,6 @@ CI #281: b30f7da497380ceadb237083f86328b36744f51d, https://github.com/trade3403/
 
 
 CI #284: 724da6a3d2b4dd6d1d5a6f87e331a0db2095da4b, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46280486861 : 1621/platform, 4863 total; native ligature history test passed all platforms. C4.6h13c adds opt-in traced mixed Indic joint path with strict reordered mapping and native scope report. GDEF nonligature contractions may remain unsupported; no positive geometry or general Indic parity claim. Expected 1622/platform, CI pending.
+
+
+CI #288: 96476cc59c50d940b6712872b628111341ac7d71, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46292271695 : 1624/platform, 4872 total. Native dist/abvm/blwm isolation admitted 9/9, one abvm edge parent=3 delta=(570,0). C4.6h13g makes all nine admissions mandatory and adds combined position/placement/edge reference test. Expected 1625/platform; CI pending; no broad Indic parity claim.

@@ -1239,11 +1239,67 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
                     }
                     report.push_str(&format!("INDIC_ATTACHMENT {name} {t} admitted origins={:?} edges={:?}\n",x.positioning.design_origins,x.positioning.edges));
                 }
-                Err(Error::Unsupported(reason)) if tag!=*b"dist"=>report.push_str(&format!("INDIC_ATTACHMENT {name} {t} excluded {reason}\n")),
+                
                 Err(e)=>panic!("Indic attachment {name} {t}: {e:?}"),
             }
         }
     }
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/indic-attachment-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
+
+
+#[test]fn mixed_matra_reph_all_positioning_exact_reference(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let tags=[*b"dist",*b"abvm",*b"blwm"];
+    let pp=build_gpos_base_plan(&pl,*b"dev2",None,&tags,Default::default()).unwrap().unwrap();
+    assert!(pp.unavailable_tags.is_empty());
+    let mut ps=Vec::new();
+    for tag in tags{
+        let features=pp.features.iter().copied().filter(|&i|pl.features[i as usize].tag==tag).collect::<Vec<_>>();
+        assert!(!features.is_empty());
+        ps.push(ShapeStageSpec{features});
+    }
+    let mut report=String::new();
+    for (t,ids,widths,origins) in [
+        ("र्क्ति",vec![600,232,71,785],vec![259,536,570,0],vec![0,259,795,1365]),
+        ("र्क्क्ति",vec![556,232,232,71,506],vec![259,545,536,570,0],vec![0,259,804,1340,1910]),
+        ("र्स्ति",vec![598,256,71,785],vec![259,389,570,0],vec![0,259,648,1218]),
+    ]{
+        let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+        let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+            positioning_tags:&tags,alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+        let x=shape_font_face_mixed_matra_reph_variant_with_ligatures(face,o,Default::default(),position,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default(),Default::default(),Default::default()).unwrap().shaped.shaped;
+        assert_eq!(x.substitution.expansion.execution.glyphs,ids,"{t}");
+        let advances:Vec<_>=x.design_advances.iter().zip(&x.positioning.adjustments)
+            .map(|(w,a)|(w.0+a.design.x_advance,w.1+a.design.y_advance)).collect();
+        assert_eq!(advances,widths.iter().map(|&w|(w,0)).collect::<Vec<_>>(),"{t}");
+        let actual:Vec<_>=x.positioning.design_origins.iter().zip(&x.positioning.adjustments)
+            .map(|(p,a)|(p.0+a.design.x_placement,p.1+a.design.y_placement)).collect();
+        assert_eq!(actual,origins.iter().map(|&p|(p,0)).collect::<Vec<_>>(),"{t}");
+        assert!(x.provenance.ligature_trace_stats().is_some());
+        if t=="र्क्क्ति"{
+            let edge=x.positioning.edges.last().unwrap().as_ref().unwrap();
+            assert_eq!(edge.parent,3);assert_eq!(edge.design_delta,(570,0));
+        }
+        let n=ids.len();let scalars=t.chars().count();
+        let glyphs=x.provenance.glyphs();
+        assert_eq!(glyphs.len(),n);
+        assert_eq!(glyphs[0].sources(),&[scalars-1]);
+        assert_eq!(glyphs[n-2].sources(),&[scalars-2]);
+        assert_eq!(glyphs[n-1].sources(),&[0,1]);
+        for i in 1..n-2{assert_eq!(glyphs[i].sources(),&[2*i,2*i+1]);}
+        for (g,id) in glyphs.iter().zip(&ids){assert_eq!(g.glyph_id,*id);}
+        let ids=x.substitution.expansion.execution.glyphs.iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",");
+        assert!(advances.iter().all(|v|v.1==0));
+        let widths=advances.iter().map(|v|v.0.to_string()).collect::<Vec<_>>().join(",");
+        let origins=actual.iter().map(|v|format!("{}:{}",v.0,v.1)).collect::<Vec<_>>().join(",");
+        let sources=glyphs.iter().map(|g|g.sources().iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join(";");
+        report.push_str(&format!("{t}\t{ids}\t{widths}\t{origins}\t{sources}\n"));
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-all-positioning-reference.tsv");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
