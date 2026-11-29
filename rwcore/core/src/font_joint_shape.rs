@@ -766,3 +766,72 @@ pub fn shape_font_face_mixed_prebase_matra(
         })?;
     Ok(RephFaceShapeResult{source,substitution_plan,positioning_plan,units_per_em,shaped})
 }
+
+
+/// Opt-in post-reorder pres variant before metrics and GPOS.
+/// Separate bounded variant execution; preserves singleton matra provenance.
+pub fn execute_mixed_matra_variant_joint(
+    layout:&GsubLayout,gs:&CompiledGsubProgram<'_>,gp:&CompiledGposProgram<'_>,
+    run:&SourceRun,metrics:&FontMetrics<'_>,indic:IndicJointRequest<'_>,
+    flow:GposHorizontalFlow,limits:JointShapeLimits,mut probe:IndicProbeLimits,
+    position:JointPositionStages<'_>,variant:&CompiledGsubProgram<'_>,variant_limits:GsubProgramExecLimits,
+)->Result<RephJointShapeResult,Error>{
+    probe.gsub=joint_preflight(gs,gp,run,metrics,limits,None)?;
+    probe.provenance=limits.provenance;
+    let MaskedGsubResult{mut execution,mut provenance,glyph_masks,mask_work,..}=
+        probe_devanagari_mixed_prebase_matra(layout,gs,run,indic.text,indic.properties,indic.scripts,probe)?;
+    let n=provenance.glyphs().len();
+    if n<4||glyph_masks.len()!=n||execution.expansion.execution.glyphs.len()!=n||
+        provenance.glyphs().iter().zip(&execution.expansion.execution.glyphs).any(|(g,id)|g.glyph_id!=*id){
+        return Err(Error::Invalid("Mixed matra joint logical alignment"));
+    }
+    // Charge the linear mask permutation against remaining projection work.
+    let cost=n.checked_add(provenance.reference_count()).ok_or(Error::Limit("Mixed matra joint mask work"))?;
+    let left=probe.stages.max_mask_work.checked_sub(mask_work).ok_or(Error::Limit("Mixed matra joint mask work"))?;
+    if cost>left{return Err(Error::Limit("Mixed matra joint mask work"));}
+    let mut order=Vec::new();reserve(&mut order,n)?;order.push(n-1);order.extend(1..n-1);order.push(0);
+    let mut inverse=Vec::new();reserve(&mut inverse,n)?;inverse.resize(n,0);
+    for (i,&old) in order.iter().enumerate(){inverse[old]=i;}
+    let mut final_masks=Vec::new();reserve(&mut final_masks,n)?;
+    for &old in &order{final_masks.push(glyph_masks[old]);}
+    provenance.reorder(&order)?;
+    let mut ids=Vec::new();reserve(&mut ids,n)?;
+    for g in provenance.glyphs(){ids.push(g.glyph_id);}
+    let logical_glyphs=std::mem::replace(&mut execution.expansion.execution.glyphs,ids);
+    // Separate explicit budget for the optional pres stage. The underlying
+    // contraction statistics describe the earlier rphf/half stage only.
+    if variant.glyph_count()!=gs.glyph_count(){return Err(Error::Invalid("Matra variant glyph domain"));}
+    let nominal=execution.expansion.execution.glyphs[0];
+    let selected=probe_prebase_matra_variant(layout,variant,&execution.expansion.execution.glyphs,variant_limits)?;
+    if selected!=nominal{
+        provenance.expand(0,&[selected])?;
+        execution.expansion.execution.glyphs[0]=selected;
+    }
+    let placement=IndicRephPlacement{reph_glyph:0,base_glyph:n-2,order,inverse};
+    let (shaped,schedule)=finish_joint_shape_inner(gp,metrics,execution,provenance,flow,limits,None,Some(position))?;
+    Ok(RephJointShapeResult{logical_glyphs,placement,glyph_masks:final_masks,shaped,
+        positioning_schedule:schedule.ok_or(Error::Invalid("Mixed matra joint positioning schedule"))?})
+}
+/// Same-face opt-in pres variant after explicit mixed matra reordering.
+pub fn shape_font_face_mixed_matra_variant(
+    face:&FontFace<'_>,o:FaceShapeOptions<'_>,l:FaceShapeLimits,
+    positioning:FaceStageRequest<'_>,indic:IndicJointRequest<'_>,probe:IndicProbeLimits,variant_limits:GsubProgramExecLimits,
+)->Result<RephFaceShapeResult,Error>{
+    if !matches!(&o.script,b"deva"|b"dev2")||o.substitution_tags.len()!=2||
+        !o.substitution_tags.contains(b"rphf")||!o.substitution_tags.contains(b"half")||
+        !o.alternates.is_empty(){return Err(Error::Unsupported("Mixed joint feature scope"));}
+    let (source,substitution_plan,positioning_plan,units_per_em,shaped)=
+        shape_font_face_execute(face,indic.text,o,l,None,|gs,gp,run,metrics,gd|{
+            let sb=face.table(*b"GSUB").ok_or(Error::Unsupported("face shape missing GSUB"))?;
+            let layout=parse_gsub_layout(sb,l.substitution_program.compile.layout)?;
+            let pm=GposScalarFeatureMasks::build(gp.validated_plan().ok_or(Error::Invalid("Mixed joint GPOS plan"))?,
+                run.scalars().len(),positioning.overrides,positioning.masks)?;
+            let vp=build_gsub_base_plan(&layout,o.script,o.language,&[*b"pres"],l.substitution_plan)?
+                .ok_or(Error::Unsupported("Matra variant language"))?;
+            if vp.script!=o.script{return Err(Error::Unsupported("Matra variant script fallback"));}
+            let variant=compile_gsub_plan_program(sb,&vp,gs.glyph_count(),gd,l.substitution_program)?;
+            execute_mixed_matra_variant_joint(&layout,gs,gp,run,metrics,indic,o.flow,l.joint,probe,
+                JointPositionStages{masks:&pm,specs:positioning.specs,limits:positioning.stages},&variant,variant_limits)
+        })?;
+    Ok(RephFaceShapeResult{source,substitution_plan,positioning_plan,units_per_em,shaped})
+}
