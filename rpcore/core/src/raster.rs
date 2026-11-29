@@ -747,6 +747,56 @@ fn sample_separable(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u
     true
 }
 #[cfg(test)]
+fn sample_separable_float(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u8],w:usize,x0:usize,x1:usize,y0:usize,y1:usize)->bool{
+    if inv.0[1]!=0.||inv.0[2]!=0.||(x1-x0)+(y1-y0)>131072{return false;}
+    let xs:Result<Vec<_>>=(x0..x1).map(|x|inv.point([(x as f64+0.5)*0.5,0.]).map(|p|p[0])).collect();
+    let ys:Result<Vec<_>>=(y0..y1).map(|y|inv.point([0.,(y as f64+0.5)*0.5]).map(|p|p[1])).collect();
+    let (Ok(xs),Ok(ys))=(xs,ys) else{return false;};
+    for (dy,&v) in ys.iter().enumerate(){
+        if !(0.0..1.0).contains(&v){continue;}
+        let y=y0+dy;
+        let row=(y/2-clip.y)*clip.w;
+        let dest=y/2*w*12;
+        let sy=(y%2)*2;
+        for (dx,&u) in xs.iter().enumerate(){
+            if !(0.0..1.0).contains(&u){continue;}
+            let x=x0+dx;
+            let sx=sy+x%2;
+            if clip.data[row+x/2-clip.x]&(1<<sx)==0{continue;}
+            let color=img.opaque_nearest(u,1.-v);
+            let offset=dest+x/2*12+sx*3;
+            samples[offset..offset+3].copy_from_slice(&color);
+        }
+    }
+    true
+}
+#[cfg(test)]
+#[test]
+fn indexed_sampling_paired_performance(){
+    if std::env::var_os("RPCORE_SAMPLE_BENCH").is_none(){return;}
+    use std::{hint::black_box,time::Instant};
+    let (w,h)=(1024,768);
+    let img=images::Image{w:399,h:400,rgb:(0..399*400*3).map(|i|(i*73+29) as u8).collect(),alpha:None,stencil:false,interpolate:false};
+    for partial in [false,true]{
+        let clip=Coverage{x:0,y:0,w,h,data:if partial{(0..w*h).map(|i|((i*7+3)%16) as u8).collect()}else{vec![15;w*h]}};
+        let inv=if partial{Matrix([-1./w as f64,0.,0.,1./h as f64,1.,0.])}else{Matrix([1./w as f64,0.,0.,-1./h as f64,0.,1.])};
+        let mut a=vec![255;w*h*12];let mut b=a.clone();
+        let mut indexed=Vec::new();let mut float=Vec::new();
+        for i in 0..9{
+            a.fill(255);b.fill(255);
+            let mut run_a=||{let t=Instant::now();assert!(sample_separable(&img,inv,&clip,black_box(&mut a),w,0,w*2,0,h*2));t.elapsed().as_nanos()};
+            let mut run_b=||{let t=Instant::now();assert!(sample_separable_float(&img,inv,&clip,black_box(&mut b),w,0,w*2,0,h*2));t.elapsed().as_nanos()};
+            let (x,y)=if i%2==0{(run_a(),run_b())}else{let y=run_b();(run_a(),y)};
+            assert_eq!(a,b);
+            if i>0{indexed.push(x);float.push(y);}
+        }
+        indexed.sort_unstable();float.sort_unstable();
+        let x=(indexed[3]+indexed[4])/2;let y=(float[3]+float[4])/2;
+        assert!(x>0&&y>0);
+        println!("Image indexed paired partial {partial}: indexed_ns {x} float_ns {y} speedup {:.4} trials 8 subsamples {}",y as f64/x as f64,w*h*4);
+    }
+}
+#[cfg(test)]
 fn sample_scalar_reference(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u8],w:usize,x0:usize,x1:usize,y0:usize,y1:usize)->Result<()>{
     for y in y0..y1{for x in x0..x1{
         let s=(y%2)*2+x%2;
