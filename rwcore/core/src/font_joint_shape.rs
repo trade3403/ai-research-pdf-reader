@@ -126,7 +126,7 @@ fn finish_joint_shape_mapped(gpos:&CompiledGposProgram<'_>,metrics:&FontMetrics<
     let mut prior=Vec::new();reserve(&mut prior,n)?;prior.resize(n,GposRunAdjustment::default());
     let mut pixels=Vec::new();reserve(&mut pixels,n)?;pixels.resize(n,(0,0));
     let sources=if let Some((gd,l))=ligatures{
-        if reordered{map_reordered_gpos_ligature_sources(&provenance,gd,l.mapping)?}
+        if reordered{map_reordered_indic_gpos_sources(&provenance,gd,l.mapping)?}
         else{map_gpos_ligature_sources(&provenance,gd,l.mapping)?}
     }else{
         let mut sources=Vec::new();reserve(&mut sources,n)?;sources.resize(n,GposLigatureSource::Unmapped);sources

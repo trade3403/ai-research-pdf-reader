@@ -180,3 +180,18 @@ fn mark_ligature_bytes(c:u16)->Vec<u8>{
     let untracked=ProvenanceLedger::from_run(&r,n,Default::default()).unwrap();
     assert!(matches!(map_reordered_gpos_ligature_sources(&untracked,&gd,Default::default()),Err(Error::Invalid(_))));
 }
+
+
+#[test]fn indic_nonligature_contractions_are_not_fabricated_type5_parents(){
+    let (r,_,n)=setup("ABC");let c=r.glyphs()[2].glyph_id;
+    let mut ledger=ProvenanceLedger::from_run_with_ligature_trace(&r,n,Default::default(),Default::default()).unwrap();
+    ledger.contract(&[0,1],20).unwrap();ledger.reorder(&[1,0]).unwrap();
+    // Explicit Mark class on the contracted glyph, unrelated ligature class.
+    let gd=gdef(n,21,20);
+    assert!(matches!(map_reordered_gpos_ligature_sources(&ledger,&gd,Default::default()),Err(Error::Unsupported(_))));
+    assert_eq!(map_reordered_indic_gpos_sources(&ledger,&gd,Default::default()).unwrap(),vec![GposLigatureSource::Unmapped;2]);
+    assert_eq!(ledger.glyphs()[0].glyph_id,c);
+    let mut gap=ProvenanceLedger::from_run_with_ligature_trace(&r,n,Default::default(),Default::default()).unwrap();
+    gap.contract(&[0,2],20).unwrap();
+    assert!(matches!(map_reordered_indic_gpos_sources(&gap,&gd,Default::default()),Err(Error::Unsupported(_))));
+}
