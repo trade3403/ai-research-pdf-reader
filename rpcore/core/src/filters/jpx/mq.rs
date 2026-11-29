@@ -74,6 +74,30 @@ impl<'a> Decoder<'a>{
         let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
         self.a-=qe;
         let m=cx.mps;
+        // Both exchange branches use the same conditional exchange.
+        // The upper interval has a normalized MPS fast path.
+        let lps;
+        if self.c>>16<qe{
+            lps=self.a>=qe;
+            self.a=qe;
+        }else{
+            self.c-=qe<<16;
+            if self.a>=0x8000{return Ok(m);}
+            lps=self.a<qe;
+        }
+        cx.state=if lps{nl}else{nm};
+        cx.mps=m^u8::from(lps&&sw);
+        self.renorm();
+        Ok(m^u8::from(lps))
+    }
+    #[cfg(test)]
+    #[inline]
+    fn decode_previous_exchange(&mut self,cx:&mut Context)->Result<u8>{
+        if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
+        self.left-=1;
+        let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
+        self.a-=qe;
+        let m=cx.mps;
         let bit;
         if self.c>>16<qe{
             if self.a<qe{bit=m;cx.state=nm;}
@@ -183,6 +207,28 @@ mod tests{
             assert!(scalar_decode(&mut y,&mut b[0]).is_err());
             assert!(z.decode_batched_renorm(&mut c[0]).is_err());
             assert_eq!(a,b);assert_eq!(a,c);equal_registers(&x,&y);equal_registers(&x,&z);
+        }
+    }
+    #[test]
+    fn merged_exchange_matches_previous_register_trace(){
+        let streams:[&[u8];6]=[&[0,0,0],&[255,0x8f,0,255,0xac],&[255,0xac],
+            &[0x12,0x34,0x56,0x78],&[255],&[0x84,0xc7,0x3b,0xfc]];
+        for data in streams{
+            for state in 0..47{
+                for mps in 0..=1{
+                    let mut a=Context::new(state,mps).unwrap();
+                    let mut b=a;
+                    let mut x=Decoder::new(data,1024).unwrap();
+                    let mut y=Decoder::new(data,1024).unwrap();
+                    for _ in 0..1024{
+                        assert_eq!(x.decode(&mut a),y.decode_previous_exchange(&mut b));
+                        assert_eq!(a,b);equal_registers(&x,&y);
+                    }
+                    assert!(x.decode(&mut a).is_err());
+                    assert!(y.decode_previous_exchange(&mut b).is_err());
+                    assert_eq!(a,b);equal_registers(&x,&y);
+                }
+            }
         }
     }
     // Observational, paired release microbenchmark; no timing assertion.
