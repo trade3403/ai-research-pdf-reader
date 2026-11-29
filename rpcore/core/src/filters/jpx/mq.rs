@@ -125,6 +125,31 @@ impl<'a> Decoder<'a>{
         self.renorm();
         Ok(m^u8::from(lps))
     }
+    #[cfg(test)]
+    #[inline]
+    fn decode_scaled_compare(&mut self,cx:&mut Context)->Result<u8>{
+        if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
+        self.left-=1;
+        let entry=COMPACT_STATES[usize::from(cx.packed)];
+        let qe=entry&0xffff;
+        self.a-=qe;
+        let m=cx.mps();
+        // Both exchange branches use the same conditional exchange.
+        // The upper interval has a normalized MPS fast path.
+        let lps;
+        let qe_scaled=qe<<16;
+        if self.c<qe_scaled{
+            lps=self.a>=qe;
+            self.a=qe;
+        }else{
+            self.c-=qe_scaled;
+            if self.a>=0x8000{return Ok(m);}
+            lps=self.a<qe;
+        }
+        cx.packed=if lps{(entry>>24) as u8}else{(entry>>16) as u8};
+        self.renorm();
+        Ok(m^u8::from(lps))
+    }
     // Candidate only: keep the measured production baseline until CI
     // demonstrates an advantage on complete arithmetic decisions.
     #[cfg(test)]
@@ -772,6 +797,79 @@ mod tests{
             let a=(merged[2]+merged[3])/2;let b=(previous[2]+previous[3])/2;
             assert!(a>0&&b>0);
             println!("MQ pair input contexts {count}: pair_ns {a} baseline_ns {b} speedup {:.4} trials 6 decisions {N}",b as f64/a as f64);
+        }
+    }
+    #[test]
+    fn mq_scaled_compare_paired_performance(){
+        if std::env::var_os("RPCORE_MQ_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        const N:usize=786432;
+        let mut rng=0x4d29ab17u32;
+        let mut data=Vec::with_capacity(131074);
+        for _ in 0..131072{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            data.push((rng>>24) as u8 & 0x7f);
+        }
+        data.extend_from_slice(&[255,172]);
+        for count in [1usize,94,8192]{
+            let mut schedule=Vec::with_capacity(N);
+            for _ in 0..N{
+                rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                schedule.push(((rng>>8) as usize)%count);
+            }
+            let run=|merged:bool|{
+                let mut d=Decoder::new(&data,N).unwrap();
+                let mut contexts:Vec<_>=(0..count).map(|_|Context::new(0,0).unwrap()).collect();
+                let mut bits=vec![0u8;N];
+                let start=Instant::now();
+                if merged{
+                    for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
+                        *bit=d.decode_scaled_compare(&mut contexts[i]).unwrap();
+                    }
+                }else{
+                    for (bit,&i) in bits.iter_mut().zip(black_box(&schedule)){
+                        *bit=d.decode(&mut contexts[i]).unwrap();
+                    }
+                }
+                (start.elapsed().as_nanos(),black_box(bits),contexts,d)
+            };
+            let mut merged=Vec::new();let mut previous=Vec::new();
+            for i in 0..7{
+                let (a,b)=if i%2==0{let a=run(true);let b=run(false);(a,b)}
+                    else{let b=run(false);let a=run(true);(a,b)};
+                assert_eq!(a.1,b.1);assert_eq!(a.2,b.2);equal_registers(&a.3,&b.3);
+                if i>0{merged.push(a.0);previous.push(b.0);}
+            }
+            merged.sort_unstable();previous.sort_unstable();
+            let a=(merged[2]+merged[3])/2;let b=(previous[2]+previous[3])/2;
+            assert!(a>0&&b>0);
+            println!("MQ scaled compare contexts {count}: scaled_ns {a} baseline_ns {b} speedup {:.4} trials 6 decisions {N}",b as f64/a as f64);
+        }
+    }
+    #[test]
+    fn scaled_compare_boundary_and_decision_trace(){
+        for &(qe,_,_,_) in &STATES{
+            let boundary=qe<<16;
+            for c in [0,boundary-1,boundary,boundary+1,u32::MAX]{
+                assert_eq!(c>>16<qe,c<boundary);
+            }
+        }
+        for data in [&[0][..],&[255][..],&[255,0xac][..],&[255,0x8f,0][..],&[0x84,0xc7,0x3b,0xfc][..]]{
+            for state in 0..47{
+                for mps in 0..=1{
+                    let mut a=Context::new(state,mps).unwrap();
+                    let mut b=a;
+                    let mut x=Decoder::new(data,1024).unwrap();
+                    let mut y=Decoder::new(data,1024).unwrap();
+                    for _ in 0..1024{
+                        assert_eq!(x.decode_scaled_compare(&mut a),y.decode(&mut b));
+                        assert_eq!(a,b);equal_registers(&x,&y);
+                    }
+                    assert!(x.decode_scaled_compare(&mut a).is_err());
+                    assert!(y.decode(&mut b).is_err());
+                    assert_eq!(a,b);equal_registers(&x,&y);
+                }
+            }
         }
     }
     #[test]
