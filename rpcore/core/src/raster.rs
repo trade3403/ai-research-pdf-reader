@@ -718,20 +718,30 @@ fn sample_separable(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u
     let xs:Result<Vec<_>>=(x0..x1).map(|x|inv.point([(x as f64+0.5)*0.5,0.]).map(|p|p[0])).collect();
     let ys:Result<Vec<_>>=(y0..y1).map(|y|inv.point([0.,(y as f64+0.5)*0.5]).map(|p|p[1])).collect();
     let (Ok(xs),Ok(ys))=(xs,ys) else{return false;};
-    for (dy,&v) in ys.iter().enumerate(){
-        if !(0.0..1.0).contains(&v){continue;}
+    // Convert validated coordinates to packed RGB indices once per axis.
+    // usize::MAX is an outside-image sentinel, never an RGB offset.
+    let xs:Vec<usize>=xs.into_iter().map(|u|{
+        if (0.0..1.0).contains(&u){((u*img.w as f64).floor() as usize).min(img.w-1)*3}
+        else{usize::MAX}
+    }).collect();
+    let ys:Vec<usize>=ys.into_iter().map(|v|{
+        if (0.0..1.0).contains(&v){(((1.-v)*img.h as f64).floor() as usize).min(img.h-1)*img.w*3}
+        else{usize::MAX}
+    }).collect();
+    for (dy,&src_row) in ys.iter().enumerate(){
+        if src_row==usize::MAX{continue;}
         let y=y0+dy;
         let row=(y/2-clip.y)*clip.w;
         let dest=y/2*w*12;
         let sy=(y%2)*2;
-        for (dx,&u) in xs.iter().enumerate(){
-            if !(0.0..1.0).contains(&u){continue;}
+        for (dx,&src_col) in xs.iter().enumerate(){
+            if src_col==usize::MAX{continue;}
             let x=x0+dx;
             let sx=sy+x%2;
             if clip.data[row+x/2-clip.x]&(1<<sx)==0{continue;}
-            let color=img.opaque_nearest(u,1.-v);
+            let src=src_row+src_col;
             let offset=dest+x/2*12+sx*3;
-            samples[offset..offset+3].copy_from_slice(&color);
+            samples[offset..offset+3].copy_from_slice(&img.rgb[src..src+3]);
         }
     }
     true
@@ -763,6 +773,24 @@ fn separable_sampling_matches_scalar_pixels(){
         sample_scalar_reference(&img,inv,&clip,&mut y,w,5,41,3,31).unwrap();
         assert_eq!(x,y);
     }}}}
+}
+#[cfg(test)]
+#[test]
+fn separable_index_sampling_matches_scalar_boundaries(){
+    let (w,h)=(19,13);
+    for iw in [1,2,7,8,17,33]{for ih in [1,2,5,16]{
+        let img=images::Image{w:iw,h:ih,rgb:(0..iw*ih*3).map(|i|(i*37+11) as u8).collect(),alpha:None,stencil:false,interpolate:false};
+        let clip=Coverage{x:0,y:0,w,h,data:(0..w*h).map(|i|((i*7+1)%16) as u8).collect()};
+        for inv in [Matrix([1./w as f64,0.,0.,1./h as f64,0.,0.]),
+            Matrix([-1./w as f64,0.,0.,-1./h as f64,1.,1.]),
+            Matrix([0.125,0.,0.,0.25,-0.03125,-0.0625]),
+            Matrix([0.125,0.,0.,-0.25,-0.03125,1.0625])]{
+            let mut a=vec![71;w*h*12];let mut b=a.clone();
+            assert!(sample_separable(&img,inv,&clip,&mut a,w,0,w*2,0,h*2));
+            sample_scalar_reference(&img,inv,&clip,&mut b,w,0,w*2,0,h*2).unwrap();
+            assert_eq!(a,b);
+        }
+    }}
 }
 #[cfg(test)]
 #[test]
