@@ -160,7 +160,10 @@ fn refinement_nominal_packed_context_matches_general(){
 // and reference rows are immutable during this row; left is the last
 // reconstructed bit (including implicit prediction).
 struct RollingContext{t:usize,top:usize,mid:usize,bottom:usize,left:usize,rx:i128,
-    dst_base:Option<usize>,src_bases:[Option<usize>;3],dst_width:i128,src_width:i128}
+    dst_base:Option<usize>,src_bases:[Option<usize>;3],dst_width:i128,src_width:i128,
+    #[cfg(test)] ry:i128,
+    #[cfg(test)] y:i128,
+}
 #[inline]
 fn history_base(image:&Bitmap,y:i128)->Option<usize>{
     if y<0||y>=i128::from(image.height()){None}
@@ -180,7 +183,10 @@ impl RollingContext{
         Self{t:three(dst,0,y-1),top:three(src,rx,ry-1),mid:three(src,rx,ry),
             bottom:three(src,rx,ry+1),left:0,rx,
             dst_base:history_base(dst,y-1),src_bases:[history_base(src,ry-1),history_base(src,ry),history_base(src,ry+1)],
-            dst_width:i128::from(dst.width()),src_width:i128::from(src.width())}
+            dst_width:i128::from(dst.width()),src_width:i128::from(src.width()),
+            #[cfg(test)] ry,
+            #[cfg(test)] y,
+        }
     }
     #[inline]
     fn context(&self,template:Template)->usize{
@@ -206,6 +212,17 @@ impl RollingContext{
         self.top=((self.top<<1)&7)|history_bit(src,self.src_bases[0],self.src_width,r);
         self.mid=((self.mid<<1)&7)|history_bit(src,self.src_bases[1],self.src_width,r);
         self.bottom=((self.bottom<<1)&7)|history_bit(src,self.src_bases[2],self.src_width,r);
+        self.left=usize::from(bit);self.rx+=1;
+    }
+    #[cfg(test)]
+    #[inline]
+    fn advance_previous(&mut self,dst:&Bitmap,src:&Bitmap,x:u32,bit:bool){
+        let next=i128::from(x)+2;
+        let r=self.rx+2;
+        self.t=((self.t<<1)&7)|usize::from(sample(dst,next,self.y-1));
+        self.top=((self.top<<1)&7)|usize::from(sample(src,r,self.ry-1));
+        self.mid=((self.mid<<1)&7)|usize::from(sample(src,r,self.ry));
+        self.bottom=((self.bottom<<1)&7)|usize::from(sample(src,r,self.ry+1));
         self.left=usize::from(bit);self.rx+=1;
     }
 }
@@ -246,6 +263,46 @@ fn refinement_rolling_context_matches_general(){
                     }
                 }
             }
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn refinement_history_paired_performance(){
+    if std::env::var_os("RPCORE_REFINEMENT_BENCH").is_none(){return;}
+    use std::{hint::black_box,time::Instant};
+    let (w,h)=(1024u32,768u32);
+    let mut dst=Bitmap::new(w,h,false).unwrap();
+    let mut src=Bitmap::new(w+2,h+2,false).unwrap();
+    for y in 0..h{for x in 0..w{dst.set(x,y,(x*13+y*7)%5<2).unwrap();}}
+    for y in 0..h+2{for x in 0..w+2{src.set(x,y,(x/17+y/11)%3==0||(x*13+y*7)%97==0).unwrap();}}
+    for template in [Template::T0,Template::T1]{
+        for (dx,dy) in [(1i64,-1i64),(-17,19),(i64::MIN,i64::MAX)]{
+            let run=|offsets:bool|{
+                let t=Instant::now();let mut trace=Vec::with_capacity((w*h) as usize);
+                for y in 0..h{
+                    let mut row=RollingContext::new(&dst,&src,y,dx,dy);
+                    for x in 0..w{
+                        let cx=row.context(template);
+                        let prediction=match row.prediction(){None=>0,Some(false)=>1,Some(true)=>2};
+                        trace.push(cx|(prediction<<16));
+                        let bit=dst.get(x,y).unwrap();
+                        if offsets{row.advance(&dst,&src,x,bit);}
+                        else{row.advance_previous(&dst,&src,x,bit);}
+                    }
+                }
+                (t.elapsed().as_nanos(),black_box(trace))
+            };
+            let mut fast=Vec::new();let mut previous=Vec::new();
+            for i in 0..9{
+                let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+                assert_eq!(a.1,b.1);
+                if i>0{fast.push(a.0);previous.push(b.0);}
+            }
+            fast.sort_unstable();previous.sort_unstable();
+            let a=(fast[3]+fast[4])/2;let b=(previous[3]+previous[4])/2;
+            assert!(a>0&&b>0);
+            println!("Refinement history paired {:?} dx {dx} dy {dy}: offsets_ns {a} previous_ns {b} speedup {:.4} trials 8 pixels {}",template,b as f64/a as f64,w*h);
         }
     }
 }
