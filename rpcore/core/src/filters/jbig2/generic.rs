@@ -259,15 +259,27 @@ fn decode_arithmetic_reconstruction<const PACKED:bool>(header:GenericHeader,payl
         }
         if nominal{
             let mut row=NominalRow::new(&image,y,template);
-            let mut byte=0u8;
-            for x in 0..r.width{
-                let bit=decoder.decode(&mut contexts[row.context()])?!=0;
-                decisions+=1;
-                if PACKED{if bit{byte|=0x80u8>>(x%8);}}else{image.set(x,y,bit)?;}
-                row.advance(&image,x,y,bit);
-                if PACKED&&(x%8==7||x+1==r.width){
-                    image.write_row_byte(y,x/8,byte)?;
-                    byte=0;
+            if PACKED{
+                // Reconstruct one byte at a time, keeping the causal context
+                // update per decision; only the final byte may be partial.
+                for start in (0..r.width).step_by(8){
+                    let end=start.saturating_add(8).min(r.width);
+                    let mut byte=0u8;
+                    for x in start..end{
+                        let bit=decoder.decode(&mut contexts[row.context()])?!=0;
+                        decisions+=1;
+                        byte=(byte<<1)|u8::from(bit);
+                        row.advance(&image,x,y,bit);
+                    }
+                    byte <<= 8-(end-start);
+                    image.write_row_byte(y,start/8,byte)?;
+                }
+            }else{
+                for x in 0..r.width{
+                    let bit=decoder.decode(&mut contexts[row.context()])?!=0;
+                    decisions+=1;
+                    image.set(x,y,bit)?;
+                    row.advance(&image,x,y,bit);
                 }
             }
         }else{
@@ -378,7 +390,7 @@ mod tests{
         let payload=[0x12,0x34,0x56,0x78,255,172];
         for template in T{
             for typical_prediction in [false,true]{
-                for width in [1,7,8,9,17,33]{
+                for width in [1,2,3,4,5,6,7,8,9,15,16,17,31,32,33,65,129]{
                     let header=GenericHeader{
                         region:RegionInfo{width,height:9,x:0,y:0,op:bitmap::ComposeOp::Or},
                         coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
