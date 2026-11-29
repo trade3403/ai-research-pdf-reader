@@ -319,6 +319,9 @@ jobs:
       - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked mq_complete_decision_paired_performance -- --nocapture
         env:
           RPCORE_MQ_BENCH: '1'
+      - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked mq_exchange_paired_performance -- --nocapture
+        env:
+          RPCORE_MQ_BENCH: '1'
       - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked separable_sampling_paired_performance -- --nocapture
         env:
           RPCORE_SAMPLE_BENCH: '1'
