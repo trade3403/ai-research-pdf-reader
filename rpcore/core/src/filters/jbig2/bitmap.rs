@@ -202,6 +202,37 @@ mod tests{
             }
         }
     }
+    #[test]
+    fn bitmap_direct_sample_paired_performance(){
+        if std::env::var_os("RPCORE_BITMAP_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        let b=Bitmap::from_packed(1021,768,&(0..128*768).map(|i|(i*37+11) as u8).collect::<Vec<_>>()).unwrap();
+        let run=|direct:bool|{
+            let t=Instant::now();let mut count=0usize;
+            for y in -1i64..769{
+                for x in -3i64..1025{
+                    let x=black_box(x);let y=black_box(y);
+                    let bit=if direct{b.sample(x,y)}else{
+                        match (u32::try_from(x),u32::try_from(y)){
+                            (Ok(x),Ok(y))=>b.get(x,y).unwrap_or(false),_=>false,
+                        }
+                    };
+                    count+=usize::from(bit);
+                }
+            }
+            (t.elapsed().as_nanos(),black_box(count))
+        };
+        let mut fast=Vec::new();let mut slow=Vec::new();
+        for i in 0..9{
+            let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+            assert_eq!(a.1,b.1);
+            if i>0{fast.push(a.0);slow.push(b.0);}
+        }
+        fast.sort_unstable();slow.sort_unstable();
+        let a=(fast[3]+fast[4])/2;let b=(slow[3]+slow[4])/2;
+        assert!(a>0&&b>0);
+        println!("Bitmap direct sample paired: direct_ns {a} checked_ns {b} speedup {:.4} trials 8 samples {}",b as f64/a as f64,770*1028);
+    }
     #[test]fn bitmap_msb_padding(){
         let mut b=Bitmap::new(9,2,true).unwrap();
         assert_eq!((b.width(),b.height(),b.stride()),(9,2,2));

@@ -72,7 +72,7 @@ impl Neighborhood{
 // Nominal rows are contiguous in reverse reading order. Shift each
 // completed-row window left and insert its newly entering rightmost bit.
 // The causal current-row history inserts the reconstructed pixel.
-struct NominalRow{left:usize,prev:usize,older:usize,left_mask:usize,prev_mask:usize,older_mask:usize,prev_right:i64,older_right:i64,left_bits:u32,prev_bits:u32}
+struct NominalRow{left:usize,prev:usize,older:usize,left_mask:usize,prev_mask:usize,older_mask:usize,prev_right:i64,older_right:i64,left_bits:u32,prev_bits:u32,prev_base:Option<usize>,older_base:Option<usize>,width:i64}
 impl NominalRow{
     fn new(image:&Bitmap,y:u32,t:Template)->Self{
         let (left_bits,prev_bits,older_bits,prev_right,older_right) = match t{
@@ -91,19 +91,28 @@ impl NominalRow{
         let y=i64::from(y);
         Self{left:0,prev:window(prev_bits,prev_right,y-1),older:window(older_bits,older_right,y-2),
             left_mask:(1<<left_bits)-1,prev_mask:(1<<prev_bits)-1,older_mask:(1<<older_bits)-1,
-            prev_right,older_right,left_bits,prev_bits}
+            prev_right,older_right,left_bits,prev_bits,
+            prev_base:if y>=1{Some((y-1) as usize*image.stride())}else{None},
+            older_base:if y>=2{Some((y-2) as usize*image.stride())}else{None},width:i64::from(image.width())}
     }
     #[inline]
     fn context(&self)->usize{
         self.left|(self.prev<<self.left_bits)|(self.older<<(self.left_bits+self.prev_bits))
     }
     #[inline]
-    fn advance(&mut self,image:&Bitmap,x:u32,y:u32,bit:bool){
-        let x=i64::from(x)+1;let y=i64::from(y);
+    fn advance(&mut self,image:&Bitmap,x:u32,_y:u32,bit:bool){
+        let x=i64::from(x)+1;
+        let sample=|base:Option<usize>,col:i64|->usize{
+            if col<0||col>=self.width{return 0;}
+            if let Some(base)=base{
+                let col=col as usize;
+                usize::from(image.packed()[base+col/8]&(0x80u8>>(col%8))!=0)
+            }else{0}
+        };
         self.left=((self.left<<1)|usize::from(bit))&self.left_mask;
-        self.prev=((self.prev<<1)|usize::from(image.sample(x+self.prev_right,y-1)))&self.prev_mask;
+        self.prev=((self.prev<<1)|sample(self.prev_base,x+self.prev_right))&self.prev_mask;
         if self.older_mask!=0{
-            self.older=((self.older<<1)|usize::from(image.sample(x+self.older_right,y-2)))&self.older_mask;
+            self.older=((self.older<<1)|sample(self.older_base,x+self.older_right))&self.older_mask;
         }
     }
 }
