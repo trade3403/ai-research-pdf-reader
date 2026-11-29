@@ -298,9 +298,9 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
     decode_arithmetic_impl(header,payload,work_limit,true)
 }
 fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
-    decode_arithmetic_reconstruction::<true,true>(header,payload,work_limit,use_rolling)
+    decode_arithmetic_reconstruction::<true,true,true>(header,payload,work_limit,use_rolling)
 }
-fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
+fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const COMBINED:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     use super::qm::{Context,Decoder};
     let (neighborhood,typical_prediction)=match header.coding{
         Coding::Arithmetic{neighborhood,typical_prediction}=>(neighborhood,typical_prediction),
@@ -345,7 +345,7 @@ fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool>(heade
                     let mut byte=0u8;
                     let mut prev=if PREFETCH{row.entering_byte(&image,row.prev_base,i64::from(start)+1+row.prev_right)}else{0};
                     let mut older=if PREFETCH&&row.older_mask!=0{row.entering_byte(&image,row.older_base,i64::from(start)+1+row.older_right)}else{0};
-                    if PREFETCH{
+                    if PREFETCH&&COMBINED{
                         let (mask,p,o)=row.combined_masks();
                         let mut cx=row.context();
                         for _ in start..end{
@@ -361,6 +361,15 @@ fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool>(heade
                         row.left=cx&row.left_mask;
                         row.prev=(cx>>p)&row.prev_mask;
                         row.older=(cx>>o)&row.older_mask;
+                    }else if PREFETCH{
+                        for _ in start..end{
+                            let bit=decoder.decode(&mut contexts[row.context()])?!=0;
+                            decisions+=1;
+                            byte=(byte<<1)|u8::from(bit);
+                            row.advance_entering(bit,prev&0x80!=0,older&0x80!=0);
+                            prev <<= 1;
+                            older <<= 1;
+                        }
                     }else{
                         for x in start..end{
                             let bit=decoder.decode(&mut contexts[row.context()])?!=0;
@@ -465,7 +474,7 @@ mod tests{
                 };
                 let run=|packed:bool|{
                     let start=Instant::now();
-                    let d=if packed{decode_arithmetic_reconstruction::<true,true>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
+                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
                     (start.elapsed().as_nanos(),black_box(d))
                 };
                 let mut rolling=Vec::new();let mut general=Vec::new();
@@ -479,7 +488,7 @@ mod tests{
                 rolling.sort_unstable();general.sort_unstable();
                 let a=(rolling[2]+rolling[3])/2;let b=(general[2]+general[3])/2;
                 assert!(a>0&&b>0);
-                println!("Generic history prefetch {:?} tp {}: prefetch_ns {a} per_pixel_history_ns {b} speedup {:.4} trials 6 pixels 786432",template,typical_prediction,b as f64/a as f64);
+                println!("Generic combined context {:?} tp {}: combined_ns {a} separate_ns {b} speedup {:.4} trials 6 pixels 786432",template,typical_prediction,b as f64/a as f64);
             }
         }
     }
@@ -494,9 +503,11 @@ mod tests{
                         coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
                     };
                     let a=decode_arithmetic_body(header.clone(),&payload,MAX_GENERIC_WORK).unwrap();
-                    let scalar=decode_arithmetic_reconstruction::<false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let scalar=decode_arithmetic_reconstruction::<false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
                     let b=decode_arithmetic_impl(header.clone(),&payload,MAX_GENERIC_WORK,false).unwrap();
-                    let packed_history_scalar=decode_arithmetic_reconstruction::<true,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let packed_history_scalar=decode_arithmetic_reconstruction::<true,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let separate=decode_arithmetic_reconstruction::<true,true,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    assert_eq!(a,separate);
                     assert_eq!(a,packed_history_scalar);
                     assert_eq!(a,scalar);
                     assert_eq!(a,b);
