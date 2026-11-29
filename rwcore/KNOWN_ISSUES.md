@@ -780,3 +780,8 @@ C4.6h11a: extend shared mixed chain contraction engine to opt-in single trailing
 CI #268: 9238f5a1dd610e9e85245fd226353eb2633fa4a4, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46206674045, exact SHA three raw logs; 1607/platform, 4821 total, zero failed/ignored; Release Ubuntu 18.61s, Windows 28.72s, macOS 24.52s. Mandatory native nominal matra partitions passed on all platforms.
 
 C4.6h11b: explicit nominal matra-first, Reph-last mixed joint permutation, inverse/source/mask alignment and bounded projection work, final metrics and independent staged GPOS. Three mandatory native cases in both physical flows with nominal coordinate oracle. Expected 1608/platform, 4824 total; CI pending, no local compile. Next synthetic nonzero GPOS mask oracle and resource gates. Contextual matra variants, full Indic and native Reph attachment remain open. No production dependency.
+
+
+CI #269: 46aad0e6b78a3ce934d59c24148433e3511d738b, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46209270268, exact SHA all three raw logs; 1608/platform, 4824 total, zero failed/ignored; Release Ubuntu 16.85s, Windows 29.13s, macOS 16.72s. Mandatory native matra joint permutation and origins passed all platforms.
+
+C4.6h11c: mandatory synthetic mixed matra nonzero GPOS oracle, independent scalar overrides for matra, each Half, Reph and base; both flows, exact permutation/inverse and provenance, nominal metrics and adjusted origins; evidence budget boundary 20/21. Expected 1609/platform, 4827 total; CI pending, no local compile. Next investigate contextual matra variants and independent native reference. Full Indic and Reph abvm attachment remain open. No production dependency.

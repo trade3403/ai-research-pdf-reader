@@ -932,3 +932,51 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
         }
     }
 }
+
+
+#[test]fn mixed_matra_synthetic_masks_coordinates_and_budget(){
+    let t="र्क्क्ति";let (r,m,n)=indic_inputs(t);
+    let sb=mixed_joint_fixture(r.glyphs()[0].glyph_id,r.glyphs()[2].glyph_id,r.glyphs()[1].glyph_id);
+    let base=r.glyphs()[6].glyph_id;assert!(![20,21].contains(&base));
+    let matra=r.glyphs()[7].glyph_id;assert!(![20,21,base].contains(&matra));
+    let mut coverage=[20,21,matra];coverage.sort_unstable();
+    let pb=dual_one_feature(*b"kern",1,0,&[1,8,4,10,1,3,coverage[0],coverage[1],coverage[2]]);
+    let sl=parse_gsub_layout(&sb,Default::default()).unwrap();
+    let pl=parse_gpos_layout(&pb,Default::default()).unwrap();
+    let sp=build_gsub_base_plan(&sl,*b"dev2",None,&[*b"rphf",*b"half"],Default::default()).unwrap().unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"DFLT",None,&[*b"kern"],Default::default()).unwrap().unwrap();
+    let gs=compile_gsub_plan_program(&sb,&sp,n,None,Default::default()).unwrap();
+    let gp=compile_gpos_plan_program(&pb,&pp,n,None,Default::default()).unwrap();
+    let ps=[ShapeStageSpec{features:vec![0]}];
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let run=|overrides:&[FeatureMaskOverride],flow,probe:IndicProbeLimits|{
+        let pm=GposScalarFeatureMasks::build(&pp,8,overrides,Default::default())?;
+        execute_mixed_matra_joint(&sl,&gs,&gp,&r,&m,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},
+            flow,Default::default(),probe,JointPositionStages{masks:&pm,specs:&ps,limits:Default::default()})
+    };
+    for flow in [LTR,RTL]{
+        for (overrides,delta) in [(vec![],[10,10,10,0,10]),(vec![dual_disable(0,1,2)],[10,10,10,0,0]),
+            (vec![dual_disable(0,3,4)],[10,0,10,0,10]),(vec![dual_disable(0,4,5)],[10,10,0,0,10]),
+            (vec![dual_disable(0,6,7)],[10,10,10,0,10]),(vec![dual_disable(0,7,8)],[0,10,10,0,10])]{
+            let x=run(&overrides,flow,Default::default()).unwrap();
+            assert_eq!(x.logical_glyphs,vec![21,20,20,base,matra]);
+            assert_eq!(x.placement.order,vec![4,1,2,3,0]);assert_eq!(x.placement.inverse,vec![4,1,2,3,0]);
+            let out=x.shaped;
+            assert_eq!(out.substitution.expansion.execution.glyphs,vec![matra,20,20,base,21]);
+            let sources=[&[7][..],&[2,3],&[4,5],&[6],&[0,1]];
+            assert_eq!(out.positioning.adjustments.iter().map(|a|a.design.x_advance).collect::<Vec<_>>(),delta.to_vec());
+            let mut pen=0;
+            for (i,g) in out.provenance.glyphs().iter().enumerate(){
+                assert_eq!(g.sources(),sources[i]);
+                let w=i32::from(m.glyph(g.glyph_id).unwrap().advance_width);
+                assert_eq!(out.design_advances[i],(w,0));
+                if flow==RTL{pen-=w+delta[i];}
+                assert_eq!(out.positioning.design_origins[i],(pen,0));
+                if flow==LTR{pen+=w+delta[i];}
+            }
+        }
+    }
+    assert!(matches!(run(&[],LTR,IndicProbeLimits{max_evidence_work:20,..Default::default()}),Err(Error::Limit(_))));
+    assert!(run(&[],LTR,IndicProbeLimits{max_evidence_work:21,..Default::default()}).is_ok());
+}
