@@ -84,8 +84,11 @@ impl Bitmap{
     }
     /// Outside a generic coding template's image, reference pixels are zero.
     pub fn sample(&self,x:i64,y:i64)->bool{
-        let (Ok(x),Ok(y))=(u32::try_from(x),u32::try_from(y))else{return false;};
-        self.get(x,y).unwrap_or(false)
+        // Check signed coordinates before narrowing. The validated bitmap
+        // dimensions and stride guarantee the packed index is in its row.
+        if x<0||y<0||x>=i64::from(self.width)||y>=i64::from(self.height){return false;}
+        let x=x as usize;
+        self.bytes[y as usize*self.stride+x/8]&(0x80u8>>(x%8))!=0
     }
     pub fn set(&mut self,x:u32,y:u32,black:bool)->Result<()>{
         let (i,m)=self.offset(x,y).ok_or(Error::Invalid("JBIG2 bitmap coordinate"))?;
@@ -183,6 +186,21 @@ mod tests{
         let mut v=Vec::new();
         for n in [w,h,x,y]{v.extend(n.to_be_bytes());}
         v.push(op);v
+    }
+    #[test]
+    fn bitmap_direct_sample_matches_checked_get(){
+        for w in [1u32,7,8,9,15,16,17,33,129]{
+            let mut b=Bitmap::new(w,7,false).unwrap();
+            for y in 0..7{for x in 0..w{b.set(x,y,(x*13+y*7)%11<5).unwrap();}}
+            for y in (-3i64..10).chain([i64::MIN,i64::MAX,1i64<<32]){
+                for x in (-3i64..i64::from(w)+3).chain([i64::MIN,i64::MAX,1i64<<32]){
+                    let want=match (u32::try_from(x),u32::try_from(y)){
+                        (Ok(x),Ok(y))=>b.get(x,y).unwrap_or(false),_=>false,
+                    };
+                    assert_eq!(b.sample(x,y),want,"{w}: {x},{y}");
+                }
+            }
+        }
     }
     #[test]fn bitmap_msb_padding(){
         let mut b=Bitmap::new(9,2,true).unwrap();
