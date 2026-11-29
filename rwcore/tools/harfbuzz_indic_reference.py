@@ -56,11 +56,12 @@ def main():
     p.add_argument("--input", required=True, type=Path)
     p.add_argument("--report", required=True, type=Path)
     p.add_argument("--font", type=Path, default=Path("core/tests/fixtures/notosansdevanagari/NotoSansDevanagari[wdth,wght].ttf"))
+    p.add_argument("--combined", action="store_true", help="Trace-enabled dist/abvm/blwm combined native output")
     a = p.parse_args()
     hb = HB()
     data = a.font.read_bytes()
     report = dict(harfbuzz=hb.version_string().decode(), sha256=hashlib.sha256(data).hexdigest(),
-                  scope="default Deva OT vs bounded rphf/half/pres/abvs/dist; exact gate for three retained samples", rows=[])
+                  scope=("default Deva OT vs traced rphf/half/pres/abvs/dist/abvm/blwm" if a.combined else "default Deva OT vs bounded rphf/half/pres/abvs/dist") + "; exact gate for three retained samples", rows=[])
     lines = a.input.read_text(encoding="utf-8").splitlines()
     if len(lines) != len(TEXTS):
         raise RuntimeError("RWCore row count")

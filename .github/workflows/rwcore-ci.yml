@@ -141,6 +141,16 @@ jobs:
       - name: HarfBuzz external Indic diagnostic (test only)
         if: matrix.os == 'ubuntu-latest'
         run: python3 tools/harfbuzz_indic_reference.py --input target/matra-joint-reference.tsv --report target/harfbuzz-indic-reference.json
+      - name: HarfBuzz external Indic combined attachment exact gate (test only)
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 tools/harfbuzz_indic_reference.py --input target/matra-all-positioning-reference.tsv --report target/harfbuzz-indic-attachment-reference.json --combined
+      - name: Preserve HarfBuzz Indic combined attachment reference
+        if: always() && matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rwcore-harfbuzz-indic-attachment-reference
+          path: rwcore/target/harfbuzz-indic-attachment-reference.json
+          if-no-files-found: warn
       - name: Preserve HarfBuzz Indic diagnostic
         if: always() && matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v4

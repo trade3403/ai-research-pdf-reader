@@ -404,3 +404,6 @@ CI #284: 724da6a3d2b4dd6d1d5a6f87e331a0db2095da4b, https://github.com/trade3403/
 
 
 CI #288: 96476cc59c50d940b6712872b628111341ac7d71, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46292271695 : 1624/platform, 4872 total. Native dist/abvm/blwm isolation admitted 9/9, one abvm edge parent=3 delta=(570,0). C4.6h13g makes all nine admissions mandatory and adds combined position/placement/edge reference test. Expected 1625/platform; CI pending; no broad Indic parity claim.
+
+
+CI #289: 4a37ab566f1e6006b649f595e78be3f829f454b7, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46295333708 : 1625/platform, 4875 total; nine mandatory native admissions and combined positioning exact test passed. Release Windows 21.33s, Ubuntu 11.54s, macOS 18.38s. C4.6h13h adds separate live HarfBuzz exact gate and artifact for traced combined dist/abvm/blwm results, retaining the dist-only gate. Expected unchanged counts; CI pending. Only three retained samples, not general Indic parity. Next expand native cases with nonzero mark offsets and additional fonts.
