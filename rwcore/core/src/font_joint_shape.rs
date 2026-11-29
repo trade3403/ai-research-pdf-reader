@@ -773,8 +773,16 @@ pub fn shape_font_face_mixed_prebase_matra(
 pub fn execute_mixed_matra_variant_joint(
     layout:&GsubLayout,gs:&CompiledGsubProgram<'_>,gp:&CompiledGposProgram<'_>,
     run:&SourceRun,metrics:&FontMetrics<'_>,indic:IndicJointRequest<'_>,
-    flow:GposHorizontalFlow,limits:JointShapeLimits,mut probe:IndicProbeLimits,
+    flow:GposHorizontalFlow,limits:JointShapeLimits,probe:IndicProbeLimits,
     position:JointPositionStages<'_>,variant:&CompiledGsubProgram<'_>,variant_limits:GsubProgramExecLimits,
+)->Result<RephJointShapeResult,Error>{
+    execute_mixed_matra_variant_joint_inner(layout,gs,gp,run,metrics,indic,flow,limits,probe,position,variant,variant_limits,None)
+}
+fn execute_mixed_matra_variant_joint_inner(
+    layout:&GsubLayout,gs:&CompiledGsubProgram<'_>,gp:&CompiledGposProgram<'_>,
+    run:&SourceRun,metrics:&FontMetrics<'_>,indic:IndicJointRequest<'_>,
+    flow:GposHorizontalFlow,limits:JointShapeLimits,mut probe:IndicProbeLimits,
+    position:JointPositionStages<'_>,variant:&CompiledGsubProgram<'_>,variant_limits:GsubProgramExecLimits, abvs:Option<&CompiledGsubProgram<'_>>,
 )->Result<RephJointShapeResult,Error>{
     probe.gsub=joint_preflight(gs,gp,run,metrics,limits,None)?;
     probe.provenance=limits.provenance;
@@ -807,6 +815,29 @@ pub fn execute_mixed_matra_variant_joint(
         provenance.expand(0,&[selected])?;
         execution.expansion.execution.glyphs[0]=selected;
     }
+    if let Some(abvs)=abvs{
+        if abvs.glyph_count()!=gs.glyph_count(){return Err(Error::Invalid("Reph variant glyph domain"));}
+        let plan=abvs.validated_plan().ok_or(Error::Invalid("Reph variant plan"))?;
+        if !matches!(&plan.script,b"dev2"|b"deva")||plan.features.is_empty()||!plan.unavailable_tags.is_empty(){
+            return Err(Error::Unsupported("Reph variant scope"));
+        }
+        for &id in &plan.features{
+            if layout.features.get(id as usize).ok_or(Error::Invalid("Reph variant feature index"))?.tag!=*b"abvs"{
+                return Err(Error::Unsupported("Reph variant unrelated feature"));
+            }
+        }
+        let before=&execution.expansion.execution.glyphs;
+        let out=execute_gsub_program(abvs,before,&[],variant_limits)?;
+        let after=&out.expansion.execution.glyphs;
+        if out.ligatures!=0||out.removed_glyphs!=0||out.expansion.multiple_matches!=0||
+            out.expansion.inserted_glyphs!=0||after.len()!=n||after[1..n-1]!=before[1..n-1]{
+            return Err(Error::Unsupported("Reph variant nonlocal or structural edit"));
+        }
+        for i in [0,n-1]{
+            if after[i]!=before[i]{provenance.expand(i,&[after[i]])?;}
+        }
+        execution.expansion.execution.glyphs=after.clone();
+    }
     let placement=IndicRephPlacement{reph_glyph:0,base_glyph:n-2,order,inverse};
     let (shaped,schedule)=finish_joint_shape_inner(gp,metrics,execution,provenance,flow,limits,None,Some(position))?;
     Ok(RephJointShapeResult{logical_glyphs,placement,glyph_masks:final_masks,shaped,
@@ -832,6 +863,35 @@ pub fn shape_font_face_mixed_matra_variant(
             let variant=compile_gsub_plan_program(sb,&vp,gs.glyph_count(),gd,l.substitution_program)?;
             execute_mixed_matra_variant_joint(&layout,gs,gp,run,metrics,indic,o.flow,l.joint,probe,
                 JointPositionStages{masks:&pm,specs:positioning.specs,limits:positioning.stages},&variant,variant_limits)
+        })?;
+    Ok(RephFaceShapeResult{source,substitution_plan,positioning_plan,units_per_em,shaped})
+}
+
+/// Opt-in pres then abvs endpoint variants before metrics and GPOS.
+/// Each stage has its own execution budget; structural and interior changes are rejected.
+pub fn shape_font_face_mixed_matra_reph_variant(
+    face:&FontFace<'_>,o:FaceShapeOptions<'_>,l:FaceShapeLimits,
+    positioning:FaceStageRequest<'_>,indic:IndicJointRequest<'_>,probe:IndicProbeLimits,variant_limits:GsubProgramExecLimits,
+)->Result<RephFaceShapeResult,Error>{
+    if !matches!(&o.script,b"deva"|b"dev2")||o.substitution_tags.len()!=2||
+        !o.substitution_tags.contains(b"rphf")||!o.substitution_tags.contains(b"half")||
+        !o.alternates.is_empty(){return Err(Error::Unsupported("Mixed joint feature scope"));}
+    let (source,substitution_plan,positioning_plan,units_per_em,shaped)=
+        shape_font_face_execute(face,indic.text,o,l,None,|gs,gp,run,metrics,gd|{
+            let sb=face.table(*b"GSUB").ok_or(Error::Unsupported("face shape missing GSUB"))?;
+            let layout=parse_gsub_layout(sb,l.substitution_program.compile.layout)?;
+            let pm=GposScalarFeatureMasks::build(gp.validated_plan().ok_or(Error::Invalid("Mixed joint GPOS plan"))?,
+                run.scalars().len(),positioning.overrides,positioning.masks)?;
+            let vp=build_gsub_base_plan(&layout,o.script,o.language,&[*b"pres"],l.substitution_plan)?
+                .ok_or(Error::Unsupported("Matra variant language"))?;
+            if vp.script!=o.script{return Err(Error::Unsupported("Matra variant script fallback"));}
+            let variant=compile_gsub_plan_program(sb,&vp,gs.glyph_count(),gd,l.substitution_program)?;
+            let ap=build_gsub_base_plan(&layout,o.script,o.language,&[*b"abvs"],l.substitution_plan)?
+                .ok_or(Error::Unsupported("Reph variant language"))?;
+            if ap.script!=o.script{return Err(Error::Unsupported("Reph variant script fallback"));}
+            let abvs=compile_gsub_plan_program(sb,&ap,gs.glyph_count(),gd,l.substitution_program)?;
+            execute_mixed_matra_variant_joint_inner(&layout,gs,gp,run,metrics,indic,o.flow,l.joint,probe,
+                JointPositionStages{masks:&pm,specs:positioning.specs,limits:positioning.stages},&variant,variant_limits,Some(&abvs))
         })?;
     Ok(RephFaceShapeResult{source,substitution_plan,positioning_plan,units_per_em,shaped})
 }
