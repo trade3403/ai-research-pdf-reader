@@ -714,6 +714,9 @@ fn separable_image_coordinates_match_matrix(){
 }
 // Returns false when the bounded separable kernel is not applicable.
 fn sample_separable(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u8],w:usize,x0:usize,x1:usize,y0:usize,y1:usize)->bool{
+    sample_separable_impl(img,inv,clip,samples,w,x0,x1,y0,y1,true)
+}
+fn sample_separable_impl(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u8],w:usize,x0:usize,x1:usize,y0:usize,y1:usize,grouped:bool)->bool{
     if inv.0[1]!=0.||inv.0[2]!=0.||(x1-x0)+(y1-y0)>131072{return false;}
     let xs:Result<Vec<_>>=(x0..x1).map(|x|inv.point([(x as f64+0.5)*0.5,0.]).map(|p|p[0])).collect();
     let ys:Result<Vec<_>>=(y0..y1).map(|y|inv.point([0.,(y as f64+0.5)*0.5]).map(|p|p[1])).collect();
@@ -731,7 +734,7 @@ fn sample_separable(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u
     // For whole destination pixels, traverse contiguous 12-byte groups.
     // Preserve individual coverage and outside-image semantics; odd sample
     // boundaries retain the original per-subsample path below.
-    if x0%2==0&&x1%2==0&&y0%2==0&&y1%2==0{
+    if grouped&&x0%2==0&&x1%2==0&&y0%2==0&&y1%2==0{
         let left=x0/2;
         let count=(x1-x0)/2;
         for (dy,rows) in ys.chunks_exact(2).enumerate(){
@@ -802,6 +805,35 @@ fn sample_separable_float(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&
         }
     }
     true
+}
+#[cfg(test)]
+#[test]
+fn grouped_sampling_paired_performance(){
+    if std::env::var_os("RPCORE_SAMPLE_BENCH").is_none(){return;}
+    use std::{hint::black_box,time::Instant};
+    let (w,h)=(1024,768);
+    // Upscale, identity, and downscale exercise different source reuse rates.
+    for (iw,ih) in [(399,400),(1024,768),(1536,1152)]{
+        let img=images::Image{w:iw,h:ih,rgb:(0..iw*ih*3).map(|i|(i*73+29) as u8).collect(),alpha:None,stencil:false,interpolate:false};
+        for partial in [false,true]{
+            let clip=Coverage{x:0,y:0,w,h,data:if partial{(0..w*h).map(|i|((i*7+3)%16) as u8).collect()}else{vec![15;w*h]}};
+            let inv=if partial{Matrix([-1./w as f64,0.,0.,1./h as f64,1.,0.])}else{Matrix([1./w as f64,0.,0.,-1./h as f64,0.,1.])};
+            let mut a=vec![255;w*h*12];let mut b=a.clone();
+            let mut grouped=Vec::new();let mut indexed=Vec::new();
+            for i in 0..9{
+                a.fill(255);b.fill(255);
+                let mut run_a=||{let t=Instant::now();assert!(sample_separable(&img,inv,&clip,black_box(&mut a),w,0,w*2,0,h*2));t.elapsed().as_nanos()};
+                let mut run_b=||{let t=Instant::now();assert!(sample_separable_impl(&img,inv,&clip,black_box(&mut b),w,0,w*2,0,h*2,false));t.elapsed().as_nanos()};
+                let (x,y)=if i%2==0{(run_a(),run_b())}else{let y=run_b();(run_a(),y)};
+                assert_eq!(a,b);
+                if i>0{grouped.push(x);indexed.push(y);}
+            }
+            grouped.sort_unstable();indexed.sort_unstable();
+            let x=(grouped[3]+grouped[4])/2;let y=(indexed[3]+indexed[4])/2;
+            assert!(x>0&&y>0);
+            println!("Image grouped paired source {iw}x{ih} partial {partial}: grouped_ns {x} indexed_ns {y} speedup {:.4} trials 8 subsamples {}",y as f64/x as f64,w*h*4);
+        }
+    }
 }
 #[cfg(test)]
 #[test]
