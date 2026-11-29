@@ -813,3 +813,6 @@ C4.6h12g: isolate native GPOS kern/dist/abvm/blwm on three actual mixed matra va
 
 
 CI #281: b30f7da497380ceadb237083f86328b36744f51d, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46265858670 : 1618/platform, 4854 total; three native joint exact reference cases passed on each platform; Release macOS 19.14s, Windows 19.90s, Ubuntu 13.87s. C4.6h12l exports actual joint output to live external reference, preserves pres-only baseline separately, and makes three retained cases an exact gate. No broad Indic parity claim; abvm/blwm lineage unresolved. CI pending, no local compile.
+
+
+CI #284: 724da6a3d2b4dd6d1d5a6f87e331a0db2095da4b, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46280486861 : 1621/platform, 4863 total; native ligature history test passed all platforms. C4.6h13c adds opt-in traced mixed Indic joint path with strict reordered mapping and native scope report. GDEF nonligature contractions may remain unsupported; no positive geometry or general Indic parity claim. Expected 1622/platform, CI pending.

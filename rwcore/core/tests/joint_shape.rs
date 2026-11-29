@@ -1189,3 +1189,38 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-joint-reference.tsv");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
+
+
+// Native scope report: strict ownership can reject contracted glyphs that
+// GDEF classifies as marks or bases rather than ligatures. No forced success.
+#[test]fn mixed_matra_reph_native_attachment_scope(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let mut report=String::new();
+    for tag in [*b"dist",*b"abvm",*b"blwm"]{
+        let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[tag],Default::default()).unwrap().unwrap();
+        assert!(!pp.unavailable_tags.contains(&tag));
+        let ps=[ShapeStageSpec{features:pp.features.clone()}];
+        for (t,ids) in [("र्क्ति",vec![600,232,71,785]),("र्क्क्ति",vec![556,232,232,71,506]),("र्स्ति",vec![598,256,71,785])]{
+            let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+            let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+                positioning_tags:&[tag],alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+            let name=std::str::from_utf8(&tag).unwrap();
+            match shape_font_face_mixed_matra_reph_variant_with_ligatures(face,o,Default::default(),position,
+                IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},
+                Default::default(),Default::default(),Default::default()){
+                Ok(out)=>{
+                    let x=out.shaped.shaped;
+                    assert_eq!(x.substitution.expansion.execution.glyphs,ids);
+                    assert!(x.provenance.ligature_trace_stats().is_some());
+                    report.push_str(&format!("INDIC_ATTACHMENT {name} {t} admitted origins={:?} edges={:?}\n",x.positioning.design_origins,x.positioning.edges));
+                }
+                Err(Error::Unsupported(reason))=>report.push_str(&format!("INDIC_ATTACHMENT {name} {t} excluded {reason}\n")),
+                Err(e)=>panic!("Indic attachment {name} {t}: {e:?}"),
+            }
+        }
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/indic-attachment-native.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
