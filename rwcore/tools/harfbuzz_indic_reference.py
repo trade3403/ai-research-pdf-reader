@@ -51,15 +51,46 @@ def shape(hb, data, text):
         hb.face_destroy(face)
         hb.blob_destroy(blob)
 
+
+
+def expanded(input_path, report_path, hb, data):
+    rows = []
+    for line in input_path.read_text(encoding="utf-8").splitlines():
+        text, status, *fields = line.split("\t")
+        ref = shape(hb, data, text)
+        row = dict(text=text, status=status, reference=ref)
+        if status == "admitted":
+            ids, advances, origins, offsets = fields
+            pairs = lambda s: [list(map(int, v.split(":"))) for v in s.split(",")]
+            ids = list(map(int, ids.split(",")))
+            advances, origins, offsets = map(pairs, (advances, origins, offsets))
+            assert len(ids) == len(advances) == len(origins) == len(offsets)
+            row.update(ids=ids, advances=advances, origins=origins, offsets=offsets,
+                       exact=ids==ref["ids"] and advances==ref["advances"] and origins==ref["origins"],
+                       nonzero_offset=any(x or y for x,y in offsets))
+        elif status == "excluded":
+            row["reason"] = fields[0]
+        else:
+            raise RuntimeError("unknown expanded status")
+        rows.append(row)
+        print("INDIC_EXPANDED", json.dumps(row, ensure_ascii=False), flush=True)
+    assert len(rows)==20 and len({r["text"] for r in rows})==20
+    assert all(r.get("exact") for r in rows[:3])
+    report_path.write_text(json.dumps(dict(scope="expanded diagnostic only", rows=rows),ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--input", required=True, type=Path)
     p.add_argument("--report", required=True, type=Path)
     p.add_argument("--font", type=Path, default=Path("core/tests/fixtures/notosansdevanagari/NotoSansDevanagari[wdth,wght].ttf"))
     p.add_argument("--combined", action="store_true", help="Trace-enabled dist/abvm/blwm combined native output")
+    p.add_argument('--expanded', action='store_true')
     a = p.parse_args()
     hb = HB()
     data = a.font.read_bytes()
+    if a.expanded:
+        expanded(a.input, a.report, hb, data)
+        return
     report = dict(harfbuzz=hb.version_string().decode(), sha256=hashlib.sha256(data).hexdigest(),
                   scope=("default Deva OT vs traced rphf/half/pres/abvs/dist/abvm/blwm" if a.combined else "default Deva OT vs bounded rphf/half/pres/abvs/dist") + "; exact gate for three retained samples", rows=[])
     lines = a.input.read_text(encoding="utf-8").splitlines()

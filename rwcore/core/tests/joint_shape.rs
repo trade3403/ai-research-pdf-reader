@@ -1303,3 +1303,40 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-all-positioning-reference.tsv");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
+
+
+// Expanded bounded mixed-chain corpus: preserve unsupported cases and
+// export actual final coordinates, not just nominal pen positions.
+#[test]fn mixed_matra_expanded_native_geometry(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let tags=[*b"dist",*b"abvm",*b"blwm"];
+    let pp=build_gpos_base_plan(&pl,*b"dev2",None,&tags,Default::default()).unwrap().unwrap();
+    let ps:Vec<_>=tags.iter().map(|tag|ShapeStageSpec{features:pp.features.iter().copied()
+        .filter(|&i|pl.features[i as usize].tag==*tag).collect()}).collect();
+    let mut report=String::new();
+    for t in ["र्क्ति","र्क्क्ति","र्स्ति","र्ग्ति","र्च्ति","र्ज्ति","र्ण्ति","र्त्ति","र्द्ति","र्न्ति","र्प्ति","र्ब्ति","र्म्ति","र्य्ति","र्ल्ति","र्व्ति","र्श्ति","र्ष्ति","र्क्र्ति","र्क्स्ति"]{
+        let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+        let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+            positioning_tags:&tags,alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+        match shape_font_face_mixed_matra_reph_variant_with_ligatures(face,o,Default::default(),position,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},
+            Default::default(),Default::default(),Default::default()){
+            Ok(out)=>{
+                let x=out.shaped.shaped;
+                let ids=x.substitution.expansion.execution.glyphs.iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",");
+                let advances=x.design_advances.iter().zip(&x.positioning.adjustments)
+                    .map(|(w,a)|format!("{}:{}",w.0+a.design.x_advance,w.1+a.design.y_advance)).collect::<Vec<_>>().join(",");
+                let origins=x.positioning.design_origins.iter().zip(&x.positioning.adjustments)
+                    .map(|(p,a)|format!("{}:{}",p.0+a.design.x_placement,p.1+a.design.y_placement)).collect::<Vec<_>>().join(",");
+                let offsets=x.positioning.adjustments.iter().map(|a|format!("{}:{}",a.design.x_placement,a.design.y_placement)).collect::<Vec<_>>().join(",");
+                report.push_str(&format!("{t}\tadmitted\t{ids}\t{advances}\t{origins}\t{offsets}\n"));
+            }
+            Err(Error::Unsupported(reason))=>report.push_str(&format!("{t}\texcluded\t{reason}\n")),
+            Err(e)=>panic!("expanded Indic geometry {t}: {e:?}"),
+        }
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/indic-expanded-geometry.tsv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
