@@ -69,6 +69,65 @@ impl Neighborhood{
         Ok(cx)
     }
 }
+// Nominal rows are contiguous in reverse reading order. Shift each
+// completed-row window left and insert its newly entering rightmost bit.
+// The causal current-row history inserts the reconstructed pixel.
+struct NominalRow{left:usize,prev:usize,older:usize,left_mask:usize,prev_mask:usize,older_mask:usize,prev_right:i64,older_right:i64,left_bits:u32,prev_bits:u32}
+impl NominalRow{
+    fn new(image:&Bitmap,y:u32,t:Template)->Self{
+        let (left_bits,prev_bits,older_bits,prev_right,older_right) = match t{
+            Template::T0=>(4,7,5,3,2),
+            Template::T1=>(3,6,4,3,2),
+            Template::T2=>(2,5,3,2,1),
+            Template::T3=>(4,6,0,2,0),
+        };
+        let window=|bits:u32,right:i64,row:i64|{
+            let mut v=0usize;
+            for i in 0..bits{
+                if image.sample(right-i64::from(i),row){v|=1<<i;}
+            }
+            v
+        };
+        let y=i64::from(y);
+        Self{left:0,prev:window(prev_bits,prev_right,y-1),older:window(older_bits,older_right,y-2),
+            left_mask:(1<<left_bits)-1,prev_mask:(1<<prev_bits)-1,older_mask:(1<<older_bits)-1,
+            prev_right,older_right,left_bits,prev_bits}
+    }
+    #[inline]
+    fn context(&self)->usize{
+        self.left|(self.prev<<self.left_bits)|(self.older<<(self.left_bits+self.prev_bits))
+    }
+    #[inline]
+    fn advance(&mut self,image:&Bitmap,x:u32,y:u32,bit:bool){
+        let x=i64::from(x)+1;let y=i64::from(y);
+        self.left=((self.left<<1)|usize::from(bit))&self.left_mask;
+        self.prev=((self.prev<<1)|usize::from(image.sample(x+self.prev_right,y-1)))&self.prev_mask;
+        if self.older_mask!=0{
+            self.older=((self.older<<1)|usize::from(image.sample(x+self.older_right,y-2)))&self.older_mask;
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn generic_rolling_nominal_matches_general(){
+    for t in [Template::T0,Template::T1,Template::T2,Template::T3]{
+        let n=Neighborhood::nominal(t);
+        for w in [1u32,2,7,8,9,15,16,17,33,65]{
+            let mut image=Bitmap::new(w,9,false).unwrap();
+            for y in 0..9{
+                // Simulate copied rows as well as explicit reconstruction.
+                if y==3||y==4{image.copy_previous_row(y).unwrap();continue;}
+                let mut row=NominalRow::new(&image,y,t);
+                for x in 0..w{
+                    assert_eq!(row.context(),n.context(&image,x,y).unwrap(),"template {t:?}, {x},{y}");
+                    let bit=(x*13+y*7)%11<5;
+                    image.set(x,y,bit).unwrap();
+                    row.advance(&image,x,y,bit);
+                }
+            }
+        }
+    }
+}
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub enum Coding{Mmr,Arithmetic{neighborhood:Neighborhood,typical_prediction:bool}}
 #[derive(Debug,Clone,PartialEq,Eq)]
@@ -171,6 +230,7 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
     let mut ltp=false;
     let mut decisions=0usize;
     let mut copied_rows=0u32;
+    let nominal=neighborhood==Neighborhood::nominal(template);
     for y in 0..r.height{
         if typical_prediction{
             let sltp=decoder.decode(&mut contexts[template.sltp_context()])?!=0;
@@ -182,11 +242,13 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
                 continue;
             }
         }
+        let mut rolling=nominal.then(||NominalRow::new(&image,y,template));
         for x in 0..r.width{
-            let cx=neighborhood.context(&image,x,y)?;
+            let cx=if let Some(ref row)=rolling{row.context()}else{neighborhood.context(&image,x,y)?};
             let bit=decoder.decode(&mut contexts[cx])?!=0;
             decisions+=1;
             image.set(x,y,bit)?;
+            if let Some(ref mut row)=rolling{row.advance(&image,x,y,bit);}
         }
     }
     // Marker fill is normative, not an authenticity check; unused encoded
