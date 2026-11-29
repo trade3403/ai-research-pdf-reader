@@ -728,6 +728,39 @@ fn sample_separable(img:&images::Image,inv:Matrix,clip:&Coverage,samples:&mut [u
         if (0.0..1.0).contains(&v){(((1.-v)*img.h as f64).floor() as usize).min(img.h-1)*img.w*3}
         else{usize::MAX}
     }).collect();
+    // For whole destination pixels, traverse contiguous 12-byte groups.
+    // Preserve individual coverage and outside-image semantics; odd sample
+    // boundaries retain the original per-subsample path below.
+    if x0%2==0&&x1%2==0&&y0%2==0&&y1%2==0{
+        let left=x0/2;
+        let count=(x1-x0)/2;
+        for (dy,rows) in ys.chunks_exact(2).enumerate(){
+            let y=y0/2+dy;
+            let clip_start=(y-clip.y)*clip.w+left-clip.x;
+            let dest_start=(y*w+left)*12;
+            let masks=&clip.data[clip_start..clip_start+count];
+            let dest=&mut samples[dest_start..dest_start+count*12];
+            for ((pixel,&mask),cols) in dest.chunks_exact_mut(12).zip(masks).zip(xs.chunks_exact(2)){
+                if mask==0{continue;}
+                if mask==15&&rows[0]!=usize::MAX&&rows[1]==rows[0]&&cols[0]!=usize::MAX&&cols[1]==cols[0]{
+                    let p=rows[0]+cols[0];
+                    let [r,g,b]=[img.rgb[p],img.rgb[p+1],img.rgb[p+2]];
+                    pixel.copy_from_slice(&[r,g,b,r,g,b,r,g,b,r,g,b]);
+                }else{
+                    for (sy,&row) in rows.iter().enumerate(){
+                        if row==usize::MAX{continue;}
+                        for (sx,&col) in cols.iter().enumerate(){
+                            let s=sy*2+sx;
+                            if col==usize::MAX||mask&(1<<s)==0{continue;}
+                            let p=row+col;
+                            pixel[s*3..s*3+3].copy_from_slice(&img.rgb[p..p+3]);
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
     for (dy,&src_row) in ys.iter().enumerate(){
         if src_row==usize::MAX{continue;}
         let y=y0+dy;
@@ -839,6 +872,25 @@ fn separable_index_sampling_matches_scalar_boundaries(){
             assert!(sample_separable(&img,inv,&clip,&mut a,w,0,w*2,0,h*2));
             sample_scalar_reference(&img,inv,&clip,&mut b,w,0,w*2,0,h*2).unwrap();
             assert_eq!(a,b);
+        }
+    }}
+}
+#[cfg(test)]
+#[test]
+fn separable_contiguous_pixels_match_scalar(){
+    let (w,h)=(19,13);
+    for iw in [1,2,7,19,38]{for ih in [1,3,13,26]{
+        let img=images::Image{w:iw,h:ih,rgb:(0..iw*ih*3).map(|i|(i*37+11) as u8).collect(),alpha:None,stencil:false,interpolate:false};
+        for partial in [false,true]{
+            let clip=Coverage{x:2,y:1,w:15,h:11,data:if partial{(0..15*11).map(|i|(i%16) as u8).collect()}else{vec![15;15*11]}};
+            for inv in [Matrix([1./w as f64,0.,0.,-1./h as f64,0.,1.]),
+                Matrix([-1./w as f64,0.,0.,1./h as f64,1.,0.]),
+                Matrix([0.125,0.,0.,0.25,-0.375,-0.5])]{
+                let mut a=vec![71;w*h*12];let mut b=a.clone();
+                assert!(sample_separable(&img,inv,&clip,&mut a,w,4,34,2,24));
+                sample_scalar_reference(&img,inv,&clip,&mut b,w,4,34,2,24).unwrap();
+                assert_eq!(a,b);
+            }
         }
     }}
 }
