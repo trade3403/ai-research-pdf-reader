@@ -279,6 +279,34 @@ fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<Mas
             Err(e)=>panic!("unexpected matra variant error: {e:?}"),
         }
     }
+    // C4.6h12i: isolate post-reorder feature effects, including the
+    // tail Reph. Do not change the restricted production selector yet.
+    for (t,initial) in [("र्क्ति",vec![32,232,71,506]),("र्क्क्ति",vec![32,232,232,71,506]),("र्स्ति",vec![32,256,71,506])]{
+        let mut current=initial.clone();
+        for tag in [*b"pres",*b"abvs",*b"blws",*b"psts",*b"haln",*b"calt"]{
+            let name=std::str::from_utf8(&tag).unwrap();
+            let p=build_gsub_base_plan(&layout,*b"dev2",None,&[tag],Default::default()).unwrap().unwrap();
+            if p.unavailable_tags.contains(&tag){
+                report.push_str(&format!("VARIANT_STAGE {t} {name} unavailable\n"));continue;
+            }
+            let p=compile_gsub_plan_program(b,&p,n,gd.as_ref(),Default::default()).unwrap();
+            match execute_gsub_program(&p,&current,&[],Default::default()){
+                Ok(out)=>{
+                    let ids=out.expansion.execution.glyphs;
+                    report.push_str(&format!("VARIANT_STAGE {t} {name} before={current:?} after={ids:?}\n"));
+                    if ids.len()!=current.len(){
+                        report.push_str(&format!("VARIANT_STAGE {t} structural edit; stop\n"));break;
+                    }
+                    current=ids;
+                }
+                Err(Error::Unsupported(reason))=>{
+                    report.push_str(&format!("VARIANT_STAGE {t} {name} excluded {reason}\n"));break;
+                }
+                Err(e)=>panic!("native variant stage {name} {t}: {e:?}"),
+            }
+        }
+        report.push_str(&format!("VARIANT_FINAL {t} {current:?}\n"));
+    }
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-variant-native.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
