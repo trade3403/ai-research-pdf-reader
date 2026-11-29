@@ -99,6 +99,26 @@ impl NominalRow{
     fn context(&self)->usize{
         self.left|(self.prev<<self.left_bits)|(self.older<<(self.left_bits+self.prev_bits))
     }
+    // Fetch eight entering history bits in MSB-first order. Completed
+    // rows have canonical zero padding; never read across a row boundary.
+    #[inline]
+    fn entering_byte(&self,image:&Bitmap,base:Option<usize>,col:i64)->u8{
+        let Some(base)=base else{return 0;};
+        if col<0||col>=self.width{return 0;}
+        let col=col as usize;
+        let index=col/8;
+        let shift=col%8;
+        let first=image.packed()[base+index];
+        if shift==0{return first;}
+        let second=if index+1<image.stride(){image.packed()[base+index+1]}else{0};
+        (first<<shift)|(second>>(8-shift))
+    }
+    #[inline]
+    fn advance_entering(&mut self,bit:bool,prev:bool,older:bool){
+        self.left=((self.left<<1)|usize::from(bit))&self.left_mask;
+        self.prev=((self.prev<<1)|usize::from(prev))&self.prev_mask;
+        self.older=((self.older<<1)|usize::from(older))&self.older_mask;
+    }
     #[inline]
     fn advance(&mut self,image:&Bitmap,x:u32,_y:u32,bit:bool){
         let x=i64::from(x)+1;
@@ -113,6 +133,33 @@ impl NominalRow{
         self.prev=((self.prev<<1)|sample(self.prev_base,x+self.prev_right))&self.prev_mask;
         if self.older_mask!=0{
             self.older=((self.older<<1)|sample(self.older_base,x+self.older_right))&self.older_mask;
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn generic_entering_byte_matches_scalar_context(){
+    for t in [Template::T0,Template::T1,Template::T2,Template::T3]{
+        for w in 1u32..=65{
+            let mut image=Bitmap::new(w,9,false).unwrap();
+            for y in 0..9{
+                if y==3||y==4{image.copy_previous_row(y).unwrap();continue;}
+                let mut scalar=NominalRow::new(&image,y,t);
+                let mut packed=NominalRow::new(&image,y,t);
+                for start in (0..w).step_by(8){
+                    let mut p=packed.entering_byte(&image,packed.prev_base,i64::from(start)+1+packed.prev_right);
+                    let mut o=if packed.older_mask!=0{packed.entering_byte(&image,packed.older_base,i64::from(start)+1+packed.older_right)}else{0};
+                    for x in start..(start+8).min(w){
+                        assert_eq!(packed.context(),scalar.context(),"template {t:?}, width {w}, {x},{y}");
+                        let bit=(x*13+y*7)%11<5;
+                        image.set(x,y,bit).unwrap();
+                        scalar.advance(&image,x,y,bit);
+                        packed.advance_entering(bit,p&0x80!=0,o&0x80!=0);
+                        p <<= 1;o <<= 1;
+                    }
+                    assert_eq!(packed.context(),scalar.context());
+                }
+            }
         }
     }
 }
@@ -265,11 +312,15 @@ fn decode_arithmetic_reconstruction<const PACKED:bool>(header:GenericHeader,payl
                 for start in (0..r.width).step_by(8){
                     let end=start.saturating_add(8).min(r.width);
                     let mut byte=0u8;
-                    for x in start..end{
+                    let mut prev=row.entering_byte(&image,row.prev_base,i64::from(start)+1+row.prev_right);
+                    let mut older=if row.older_mask!=0{row.entering_byte(&image,row.older_base,i64::from(start)+1+row.older_right)}else{0};
+                    for _ in start..end{
                         let bit=decoder.decode(&mut contexts[row.context()])?!=0;
                         decisions+=1;
                         byte=(byte<<1)|u8::from(bit);
-                        row.advance(&image,x,y,bit);
+                        row.advance_entering(bit,prev&0x80!=0,older&0x80!=0);
+                        prev <<= 1;
+                        older <<= 1;
                     }
                     byte <<= 8-(end-start);
                     image.write_row_byte(y,start/8,byte)?;
