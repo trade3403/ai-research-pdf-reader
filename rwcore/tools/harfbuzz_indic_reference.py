@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""Test-only full default Indic OT reference vs restricted RWCore pipeline.
-Report differences, not a full-shaping parity gate. Preserve every case.
-"""
+"""Test-only exact gate for three bounded native Indic joint samples."""
 import argparse
 import ctypes as C
 import hashlib
@@ -62,7 +60,7 @@ def main():
     hb = HB()
     data = a.font.read_bytes()
     report = dict(harfbuzz=hb.version_string().decode(), sha256=hashlib.sha256(data).hexdigest(),
-                  scope="default Deva OT vs restricted rphf/half/pres and nominal GPOS; diagnostic only", rows=[])
+                  scope="default Deva OT vs bounded rphf/half/pres/abvs/dist; exact gate for three retained samples", rows=[])
     lines = a.input.read_text(encoding="utf-8").splitlines()
     if len(lines) != len(TEXTS):
         raise RuntimeError("RWCore row count")
@@ -91,6 +89,8 @@ def main():
     report["exact"] = sum(r["same_ids"] and r["same_advances"] and r["same_origins"] for r in report["rows"])
     a.report.parent.mkdir(parents=True, exist_ok=True)
     a.report.write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+    if report["exact"] != len(TEXTS):
+        raise SystemExit("Indic joint exact gate failed")
 
 if __name__ == "__main__":
     main()

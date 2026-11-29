@@ -1028,7 +1028,7 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
             }
         }
     }
-    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-joint-reference.tsv");
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-joint-pres-only.tsv");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
 
@@ -1155,6 +1155,7 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[*b"dist"],Default::default()).unwrap().unwrap();
     assert!(!pp.unavailable_tags.contains(b"dist"));
     let ps=[ShapeStageSpec{features:pp.features.clone()}];
+    let mut report=String::new();
     for (t,ids,widths,origins) in [
         ("र्क्ति",vec![600,232,71,785],vec![259,536,570,0],vec![0,259,795,1365]),
         ("र्क्क्ति",vec![556,232,232,71,506],vec![259,545,536,570,0],vec![0,259,804,1340,1910]),
@@ -1178,5 +1179,13 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
         assert_eq!(glyphs[n-1].sources(),&[0,1]);
         for i in 1..n-2{assert_eq!(glyphs[i].sources(),&[2*i,2*i+1]);}
         for (g,id) in glyphs.iter().zip(&ids){assert_eq!(g.glyph_id,*id);}
+        let ids=x.substitution.expansion.execution.glyphs.iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",");
+        assert!(advances.iter().all(|v|v.1==0));
+        let widths=advances.iter().map(|v|v.0.to_string()).collect::<Vec<_>>().join(",");
+        let origins=x.positioning.design_origins.iter().map(|v|format!("{}:{}",v.0,v.1)).collect::<Vec<_>>().join(",");
+        let sources=glyphs.iter().map(|g|g.sources().iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join(";");
+        report.push_str(&format!("{t}\t{ids}\t{widths}\t{origins}\t{sources}\n"));
     }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-joint-reference.tsv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
