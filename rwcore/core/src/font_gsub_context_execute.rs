@@ -634,6 +634,32 @@ pub fn execute_gsub_program_with_ligature_trace(program:&CompiledGsubProgram<'_>
     Ok((result,ledger))
 }
 
+/// Continue a GSUB program on an existing (possibly visually reordered)
+/// provenance ledger. Consume the ledger so failures cannot publish partial
+/// edits. Original scalar identity and cumulative provenance/trace budgets
+/// are retained; the new program receives its own execution budget.
+pub fn execute_gsub_program_on_provenance(program:&CompiledGsubProgram<'_>,
+    ledger:crate::ProvenanceLedger,choices:&[GsubAlternateSelection],limits:GsubProgramExecLimits)
+    ->Result<(GsubProgramExecResult,crate::ProvenanceLedger),Error>{
+    if ledger.glyphs().len()>limits.expansion.context.max_glyphs{
+        return Err(Error::Limit("gsub continuation input"));
+    }
+    let mut glyphs=Vec::new();
+    glyphs.try_reserve_exact(ledger.glyphs().len()).map_err(|_|Error::Limit("gsub continuation allocation"))?;
+    glyphs.extend(ledger.glyphs().iter().map(|g|g.glyph_id));
+    if glyphs.iter().any(|&id|u32::from(id)>=program.glyph_count()){
+        return Err(Error::Invalid("gsub continuation glyph domain"));
+    }
+    let mut provenance=Some(ledger);
+    let result=execute_context_inner(program,&glyphs,Some(choices),limits.expansion.context,
+        Some(limits.expansion),Some(limits),true,true,&mut provenance,None)?;
+    let ledger=provenance.ok_or(Error::Invalid("gsub continuation missing ledger"))?;
+    if !ledger.glyphs().iter().map(|g|g.glyph_id).eq(result.expansion.execution.glyphs.iter().copied()){
+        return Err(Error::Invalid("gsub continuation divergence"));
+    }
+    Ok((result,ledger))
+}
+
 fn root_allowed(state:&State<'_>,p:usize,root_mask:u64,masking:Option<&mut RootMaskState<'_>>)->Result<bool,Error>{
     let Some(m)=masking else{return Ok(true);};
     let bits=live_bits(state,p,m)?;

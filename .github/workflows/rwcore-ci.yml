@@ -110,6 +110,9 @@ jobs:
           for feature in kern dist abvm blwm; do
             grep -q "^INDIC_SPACING $feature " target/indic-spacing-native.txt
           done
+      - name: Report native Indic structural continuation
+        if: matrix.os == 'ubuntu-latest'
+        run: cat target/indic-pres-continuation.txt
       - name: Report native Indic attachment scope
         if: matrix.os == 'ubuntu-latest'
         run: |

@@ -370,3 +370,35 @@ fn matra_context_fixture()->Vec<u8>{
             Default::default(),LigatureTraceLimits{max_events:0,..Default::default()}),Err(Error::Limit(_))));
     }
 }
+
+
+// Exercise actual post-reorder structural edits without discarding source
+// history. Report the real pres output before extending the joint policy.
+#[test]fn native_pres_continues_existing_reordered_lineage(){
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let p=bundled_indic_properties().unwrap();let s=bundled_script_properties().unwrap();
+    let text="र्त्ति";let (r,n)=source(text);
+    let gd=parse_gdef_with_mark_set_limits(face.table(*b"GDEF").unwrap(),n,Default::default(),Default::default()).unwrap();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"rphf",*b"half"],Default::default()).unwrap().unwrap();
+    let program=compile_gsub_plan_program(b,&plan,n,Some(&gd),Default::default()).unwrap();
+    let result=probe_devanagari_mixed_prebase_matra_with_ligature_trace(&layout,&program,&r,text,&p,&s,Default::default(),Default::default()).unwrap();
+    let mut ledger=result.provenance;let count=ledger.glyphs().len();
+    let mut order=vec![count-1];order.extend(1..count-1);order.push(0);
+    ledger.reorder(&order).unwrap();
+    let before=ledger.glyphs().iter().map(|g|g.glyph_id).collect::<Vec<_>>();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
+    let pres=compile_gsub_plan_program(b,&plan,n,Some(&gd),Default::default()).unwrap();
+    let ordinary=execute_gsub_program(&pres,&before,&[],Default::default()).unwrap();
+    let (out,ledger)=execute_gsub_program_on_provenance(&pres,ledger,&[],Default::default()).unwrap();
+    assert_eq!(ordinary.expansion.execution.glyphs,out.expansion.execution.glyphs);
+    let mut sources=ledger.glyphs().iter().flat_map(|g|g.sources().iter().copied()).collect::<Vec<_>>();
+    sources.sort_unstable();assert_eq!(sources,(0..r.scalars().len()).collect::<Vec<_>>());
+    assert!(ledger.ligature_trace_stats().is_some());
+    let mut report=format!("INDIC_PRES_CONTINUE before={before:?} after={:?}\n",out.expansion.execution.glyphs);
+    for g in ledger.glyphs(){
+        report.push_str(&format!("INDIC_PRES_COMPONENT glyph={} class={:?} sources={:?} lineage={:?}\n",g.glyph_id,gd.glyph_class(g.glyph_id),g.sources(),g.ligature_lineage()));
+    }
+    let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/indic-pres-continuation.txt");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
