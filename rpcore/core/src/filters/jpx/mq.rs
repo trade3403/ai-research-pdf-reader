@@ -17,14 +17,22 @@ const STATES:[(u32,u8,u8,bool);47]=[
 (0x0049,41,38,false),(0x0025,42,39,false),(0x0015,43,40,false),(0x0009,44,41,false),
 (0x0005,45,42,false),(0x0001,45,43,false),(0x5601,46,46,false)];
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub struct Context{state:u8,mps:u8}
+pub struct Context{packed:u8}
 impl Context{
     pub fn new(state:u8,mps:u8)->Result<Self>{
         if state>=47||mps>1{return Err(Error::Invalid("JPX MQ context"));}
-        Ok(Self{state,mps})
+        Ok(Self{packed:(state<<1)|mps})
     }
-    pub fn state(&self)->u8{self.state}
-    pub fn mps(&self)->u8{self.mps}
+    #[inline]
+    pub fn state(&self)->u8{self.packed>>1}
+    #[inline]
+    pub fn mps(&self)->u8{self.packed&1}
+    #[cfg(test)]
+    #[inline]
+    fn set_state(&mut self,state:u8){self.packed=(state<<1)|self.mps();}
+    #[cfg(test)]
+    #[inline]
+    fn switch_mps(&mut self){self.packed^=1;}
 }
 pub struct Decoder<'a>{data:&'a[u8],pos:usize,a:u32,c:u32,ct:u8,left:usize,virtual_input:bool}
 impl<'a> Decoder<'a>{
@@ -71,9 +79,9 @@ impl<'a> Decoder<'a>{
     pub fn decode(&mut self,cx:&mut Context)->Result<u8>{
         if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
         self.left-=1;
-        let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
+        let (qe,nm,nl,sw)=STATES[usize::from(cx.state())];
         self.a-=qe;
-        let m=cx.mps;
+        let m=cx.mps();
         // Both exchange branches use the same conditional exchange.
         // The upper interval has a normalized MPS fast path.
         let lps;
@@ -85,8 +93,7 @@ impl<'a> Decoder<'a>{
             if self.a>=0x8000{return Ok(m);}
             lps=self.a<qe;
         }
-        cx.state=if lps{nl}else{nm};
-        cx.mps=m^u8::from(lps&&sw);
+        cx.packed=((if lps{nl}else{nm})<<1)|(m^u8::from(lps&&sw));
         self.renorm();
         Ok(m^u8::from(lps))
     }
@@ -95,19 +102,19 @@ impl<'a> Decoder<'a>{
     fn decode_previous_exchange(&mut self,cx:&mut Context)->Result<u8>{
         if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
         self.left-=1;
-        let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
+        let (qe,nm,nl,sw)=STATES[usize::from(cx.state())];
         self.a-=qe;
-        let m=cx.mps;
+        let m=cx.mps();
         let bit;
         if self.c>>16<qe{
-            if self.a<qe{bit=m;cx.state=nm;}
-            else{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
+            if self.a<qe{bit=m;cx.set_state(nm);}
+            else{bit=m^1;cx.set_state(nl);if sw{cx.switch_mps();}}
             self.a=qe;self.renorm();
         }else{
             self.c-=qe<<16;
             if self.a>=0x8000{return Ok(m);}
-            if self.a<qe{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
-            else{bit=m;cx.state=nm;}
+            if self.a<qe{bit=m^1;cx.set_state(nl);if sw{cx.switch_mps();}}
+            else{bit=m;cx.set_state(nm);}
             self.renorm();
         }
         Ok(bit)
@@ -117,19 +124,19 @@ impl<'a> Decoder<'a>{
     fn decode_batched_renorm(&mut self,cx:&mut Context)->Result<u8>{
         if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
         self.left-=1;
-        let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
+        let (qe,nm,nl,sw)=STATES[usize::from(cx.state())];
         self.a-=qe;
-        let m=cx.mps;
+        let m=cx.mps();
         let bit;
         if self.c>>16<qe{
-            if self.a<qe{bit=m;cx.state=nm;}
-            else{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
+            if self.a<qe{bit=m;cx.set_state(nm);}
+            else{bit=m^1;cx.set_state(nl);if sw{cx.switch_mps();}}
             self.a=qe;self.renorm_batched();
         }else{
             self.c-=qe<<16;
             if self.a>=0x8000{return Ok(m);}
-            if self.a<qe{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
-            else{bit=m;cx.state=nm;}
+            if self.a<qe{bit=m^1;cx.set_state(nl);if sw{cx.switch_mps();}}
+            else{bit=m;cx.set_state(nm);}
             self.renorm_batched();
         }
         Ok(bit)
@@ -174,17 +181,17 @@ mod tests{
         fn scalar_decode(d:&mut Decoder<'_>,cx:&mut Context)->Result<u8>{
             if d.left==0{return Err(Error::Limit("JPX MQ symbols"));}
             d.left-=1;
-            let (qe,nm,nl,sw)=STATES[usize::from(cx.state)];
-            d.a-=qe;let m=cx.mps;let bit;
+            let (qe,nm,nl,sw)=STATES[usize::from(cx.state())];
+            d.a-=qe;let m=cx.mps();let bit;
             if d.c>>16<qe{
-                if d.a<qe{bit=m;cx.state=nm;}
-                else{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
+                if d.a<qe{bit=m;cx.set_state(nm);}
+                else{bit=m^1;cx.set_state(nl);if sw{cx.switch_mps();}}
                 d.a=qe;scalar_renorm(d);
             }else{
                 d.c-=qe<<16;
                 if d.a>=0x8000{return Ok(m);}
-                if d.a<qe{bit=m^1;cx.state=nl;if sw{cx.mps^=1;}}
-                else{bit=m;cx.state=nm;}
+                if d.a<qe{bit=m^1;cx.set_state(nl);if sw{cx.switch_mps();}}
+                else{bit=m;cx.set_state(nm);}
                 scalar_renorm(d);
             }
             Ok(bit)
@@ -358,6 +365,28 @@ mod tests{
             assert!(a>0&&b>0);
             println!("MQ exchange paired contexts {count}: merged_ns {a} previous_ns {b} speedup {:.4} trials 6 decisions {N}",b as f64/a as f64);
         }
+    }
+    #[test]
+    fn packed_context_domain_and_transitions(){
+        assert_eq!(std::mem::size_of::<Context>(),1);
+        for state in 0..47u8{
+            for mps in 0..=1u8{
+                let c=Context::new(state,mps).unwrap();
+                assert_eq!(c.packed,(state<<1)|mps);
+                assert_eq!((c.state(),c.mps()),(state,mps));
+                let (_,nm,nl,sw)=STATES[usize::from(state)];
+                for lps in [false,true]{
+                    let mut reference=c;
+                    reference.set_state(if lps{nl}else{nm});
+                    if lps&&sw{reference.switch_mps();}
+                    let packed=((if lps{nl}else{nm})<<1)|(mps^u8::from(lps&&sw));
+                    assert_eq!(Context{packed},reference);
+                    assert!(reference.state()<47);
+                }
+            }
+        }
+        assert!(Context::new(47,0).is_err());
+        assert!(Context::new(0,2).is_err());
     }
     #[test]fn table_integrity(){
         assert_eq!(STATES.len(),47);
