@@ -1144,3 +1144,39 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     let sources=[&[7][..],&[2,3],&[4,5],&[6],&[0,1]];
     for (g,s) in x.provenance.glyphs().iter().zip(sources){assert_eq!(g.sources(),s);}
 }
+
+
+// C4.6h12k: joint native GSUB pres/abvs and GPOS dist, compared to
+// independent HarfBuzz design-unit reference from CI #279.
+#[test]fn mixed_matra_reph_dist_joint_exact_reference(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[*b"dist"],Default::default()).unwrap().unwrap();
+    assert!(!pp.unavailable_tags.contains(b"dist"));
+    let ps=[ShapeStageSpec{features:pp.features.clone()}];
+    for (t,ids,widths,origins) in [
+        ("र्क्ति",vec![600,232,71,785],vec![259,536,570,0],vec![0,259,795,1365]),
+        ("र्क्क्ति",vec![556,232,232,71,506],vec![259,545,536,570,0],vec![0,259,804,1340,1910]),
+        ("र्स्ति",vec![598,256,71,785],vec![259,389,570,0],vec![0,259,648,1218]),
+    ]{
+        let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+        let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+            positioning_tags:&[*b"dist"],alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+        let x=shape_font_face_mixed_matra_reph_variant(face,o,Default::default(),position,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default(),Default::default()).unwrap().shaped.shaped;
+        assert_eq!(x.substitution.expansion.execution.glyphs,ids,"{t}");
+        let advances:Vec<_>=x.design_advances.iter().zip(&x.positioning.adjustments)
+            .map(|(w,a)|(w.0+a.design.x_advance,w.1+a.design.y_advance)).collect();
+        assert_eq!(advances,widths.iter().map(|&w|(w,0)).collect::<Vec<_>>(),"{t}");
+        assert_eq!(x.positioning.design_origins,origins.iter().map(|&p|(p,0)).collect::<Vec<_>>(),"{t}");
+        let n=ids.len();let scalars=t.chars().count();
+        let glyphs=x.provenance.glyphs();
+        assert_eq!(glyphs.len(),n);
+        assert_eq!(glyphs[0].sources(),&[scalars-1]);
+        assert_eq!(glyphs[n-2].sources(),&[scalars-2]);
+        assert_eq!(glyphs[n-1].sources(),&[0,1]);
+        for i in 1..n-2{assert_eq!(glyphs[i].sources(),&[2*i,2*i+1]);}
+        for (g,id) in glyphs.iter().zip(&ids){assert_eq!(g.glyph_id,*id);}
+    }
+}
