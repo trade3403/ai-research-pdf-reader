@@ -1198,6 +1198,24 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
     let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
     let mut report=String::new();
+    let domain=u32::from(parse_font_metrics(face,Default::default()).unwrap().maxp().glyph_count);
+    let gd=parse_gdef_with_mark_set_limits(face.table(*b"GDEF").unwrap(),domain,Default::default(),Default::default()).unwrap();
+    // Inspect final IDs using the already verified non-traced dist path,
+    // independently of whether the strict attachment path admits them.
+    for (t,expected) in [("र्क्ति",vec![600,232,71,785]),("र्क्क्ति",vec![556,232,232,71,506]),("र्स्ति",vec![598,256,71,785])]{
+        let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[*b"dist"],Default::default()).unwrap().unwrap();
+        let ps=[ShapeStageSpec{features:pp.features.clone()}];
+        let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+        let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+            positioning_tags:&[*b"dist"],alternates:&[],flow:LTR,allow_missing_glyphs:false,require_requested_features:true};
+        let out=shape_font_face_mixed_matra_reph_variant(face,o,Default::default(),position,
+            IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default(),Default::default()).unwrap().shaped.shaped;
+        assert_eq!(out.substitution.expansion.execution.glyphs,expected);
+        for g in out.provenance.glyphs(){
+            let class=gd.glyph_class(g.glyph_id).unwrap();
+            report.push_str(&format!("INDIC_GDEF {t} glyph={} class={class:?} sources={:?}\n",g.glyph_id,g.sources()));
+        }
+    }
     for tag in [*b"dist",*b"abvm",*b"blwm"]{
         let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[tag],Default::default()).unwrap().unwrap();
         assert!(!pp.unavailable_tags.contains(&tag));
