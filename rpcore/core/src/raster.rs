@@ -992,6 +992,76 @@ fn resolve_rgba(samples:&[u8])->Vec<u8>{
     }
     rgba
 }
+// Three independent 16-bit lanes: each channel sum is at most 1020,
+// plus rounding bias 2, so no carry can cross a lane boundary.
+#[cfg(test)]
+fn resolve_rgba_packed(samples:&[u8])->Vec<u8>{
+    let mut rgba=Vec::with_capacity(samples.len()/3);
+    for p in samples.chunks_exact(12){
+        let pack=|i:usize|u64::from(p[i])|(u64::from(p[i+1])<<16)|(u64::from(p[i+2])<<32);
+        let sum=pack(0)+pack(3)+pack(6)+pack(9)+0x0002_0002_0002;
+        rgba.extend_from_slice(&[((sum>>2)&255) as u8,((sum>>18)&255) as u8,((sum>>34)&255) as u8,255]);
+    }
+    rgba
+}
+#[cfg(test)]
+#[test]
+fn resolve_rgba_packed_matches_production(){
+    // Exhaust every possible channel sum, including rounding ties,
+    // with different distributions across the four subsamples.
+    let mut input=Vec::new();
+    for sum in 0..=1020u16{
+        for shift in 0..4{
+            let mut p=[0u8;12];
+            let mut remaining=sum;
+            for k in 0..4{
+                let v=remaining.min(255);remaining-=v;
+                let i=(k+shift)%4;
+                p[i*3]=v as u8;
+                p[i*3+1]=255-v as u8;
+                p[i*3+2]=(v as u8).rotate_left(3);
+            }
+            input.extend_from_slice(&p);
+        }
+    }
+    assert_eq!(resolve_rgba_packed(&input),resolve_rgba(&input));
+    for tail in 0..12{
+        assert_eq!(resolve_rgba_packed(&input[..input.len()-tail]),resolve_rgba(&input[..input.len()-tail]));
+    }
+    assert_eq!(resolve_rgba_packed(&[]),resolve_rgba(&[]));
+}
+#[cfg(test)]
+#[test]
+fn resolve_rgba_paired_performance(){
+    if std::env::var_os("RPCORE_SAMPLE_BENCH").is_none(){return;}
+    use std::{hint::black_box,time::Instant};
+    let pixels=1024*768;
+    for repeated in [false,true]{
+        let mut input=vec![0u8;pixels*12];
+        let mut rng=0x12345678u32;
+        for p in input.chunks_exact_mut(12){
+            for b in p.iter_mut(){
+                rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);*b=(rng>>24) as u8;
+            }
+            if repeated{let c=[p[0],p[1],p[2]];for s in p.chunks_exact_mut(3){s.copy_from_slice(&c);}}
+        }
+        let run=|packed:bool|{
+            let t=Instant::now();
+            let out=if packed{resolve_rgba_packed(black_box(&input))}else{resolve_rgba(black_box(&input))};
+            (t.elapsed().as_nanos(),black_box(out))
+        };
+        let mut packed=Vec::new();let mut scalar=Vec::new();
+        for i in 0..9{
+            let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+            assert_eq!(a.1,b.1);
+            if i>0{packed.push(a.0);scalar.push(b.0);}
+        }
+        packed.sort_unstable();scalar.sort_unstable();
+        let a=(packed[3]+packed[4])/2;let b=(scalar[3]+scalar[4])/2;
+        assert!(a>0&&b>0);
+        println!("RGBA resolve paired repeated {repeated}: packed_ns {a} scalar_ns {b} speedup {:.4} trials 8 pixels {pixels}",b as f64/a as f64);
+    }
+}
 #[cfg(test)]
 #[test]
 fn resolve_rgba_matches_scalar_rounding(){
