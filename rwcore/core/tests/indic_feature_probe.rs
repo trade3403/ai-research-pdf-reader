@@ -270,15 +270,44 @@ fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<Mas
     let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
     let program=compile_gsub_plan_program(b,&plan,n,gd.as_ref(),Default::default()).unwrap();
     let mut report=String::new();
-    for (t,tail) in [("र्क्ति",vec![232,71,506]),("र्क्क्ति",vec![232,232,71,506]),("र्स्ति",vec![256,71,506])]{
+    for (t,tail,expected) in [("र्क्ति",vec![232,71,506],555),("र्क्क्ति",vec![232,232,71,506],556),("र्स्ति",vec![256,71,506],553)]{
         let (r,_)=source(t);let nominal=r.glyphs().last().unwrap().glyph_id;
         let mut ids=vec![nominal];ids.extend(tail);
         match probe_prebase_matra_variant(&layout,&program,&ids,Default::default()){
-            Ok(v)=>report.push_str(&format!("MATRA_VARIANT {t} nominal={nominal} selected={v}\n")),
-            Err(Error::Unsupported(reason))=>report.push_str(&format!("MATRA_VARIANT {t} excluded {reason}\n")),
+            Ok(v)=>{assert_eq!(nominal,32);assert_eq!(v,expected);report.push_str(&format!("MATRA_VARIANT {t} nominal={nominal} selected={v}\n"));},
+            Err(Error::Unsupported(reason))=>panic!("previously admitted matra variant {t}: {reason}"),
             Err(e)=>panic!("unexpected matra variant error: {e:?}"),
         }
     }
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/matra-variant-native.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
+
+
+// Independent hand-encoded Type 6 format 3: input [20], lookahead [21],
+// action at input index 0 invokes a Type 1 substitution 20 -> 22.
+fn matra_context_fixture()->Vec<u8>{
+    let mut b=vec![0,1,0,0,0,0,0,0,0,0];
+    fn w(b:&mut Vec<u8>,v:u16){b.extend(v.to_be_bytes());}
+    fn set(b:&mut [u8],at:usize,v:usize){b[at..at+2].copy_from_slice(&(v as u16).to_be_bytes());}
+    let at=b.len();set(&mut b,4,at);w(&mut b,1);b.extend(b"dev2");w(&mut b,8);
+    for v in [4,0,0,0xffff,1,0]{w(&mut b,v);}
+    let at=b.len();set(&mut b,6,at);w(&mut b,1);b.extend(b"pres");w(&mut b,8);
+    for v in [0,1,0]{w(&mut b,v);}
+    let at=b.len();set(&mut b,8,at);for v in [2,6,0]{w(&mut b,v);}
+    for v in [6,0,1,8,3,0,1,18,1,24,1,0,1,1,1,20,1,1,21]{w(&mut b,v);}
+    let second=b.len()-at;set(&mut b,at+4,second);
+    for v in [1,0,1,8,2,8,1,22,1,1,20]{w(&mut b,v);}
+    b
+}
+#[test]fn matra_variant_chained_context_oracle(){
+    let (_,n)=source("र्क्ति");let b=matra_context_fixture();
+    let layout=parse_gsub_layout(&b,Default::default()).unwrap();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
+    let program=compile_gsub_plan_program(&b,&plan,n,None,Default::default()).unwrap();
+    for (ids,expected) in [(&[20,21,23][..],22),(&[20,23,21],20),(&[20,23],20),(&[22,21],22)]{
+        assert_eq!(probe_prebase_matra_variant(&layout,&program,ids,Default::default()).unwrap(),expected);
+    }
+    let mut l=GsubProgramExecLimits::default();l.expansion.context.max_glyphs=1;
+    assert!(matches!(probe_prebase_matra_variant(&layout,&program,&[20,21],l),Err(Error::Limit(_))));
 }

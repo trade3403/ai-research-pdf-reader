@@ -652,3 +652,6 @@ CI #270: 1222150c6ecdc2108b916f587185275782653b89, https://github.com/trade3403/
 
 
 CI #271: e8a2e8d6c12c465541148d77ffcaca2ec2c39652, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46214202108, exact SHA three raw logs; 1610/platform, 4830 total, zero failed/ignored; Release Ubuntu 13.17s, Windows 28.28s, macOS 15.88s. Native pres seven roots (40,68,121,41,39,46,85), abvs 19, blws/psts 7 each, haln/calt absent.
+
+
+CI #272: 71e902121fc4147849bb83d5b0ca859c1f1c5685, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46219117091, exact SHA three raw logs; 1612/platform, 4836 total, zero failed/ignored; Release Ubuntu 13.20s, Windows 20.64s, macOS 20.19s. Native pres variants nominal 32 -> 555, 556, 553 respectively for the three mixed clusters; all admitted.
