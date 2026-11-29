@@ -261,7 +261,7 @@ pub fn probe_devanagari_half_chain(layout:&GsubLayout,program:&CompiledGsubProgr
 pub fn probe_devanagari_mixed_chain(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
     run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
     l:IndicProbeLimits)->Result<MaskedGsubResult,Error>{
-    mixed_chain_impl(layout,program,run,text,p,s,l,false)
+    mixed_chain_impl(layout,program,run,text,p,s,l,false,None)
 }
 
 /// Restricted mixed chain with exactly one trailing U+093F nominal matra.
@@ -269,11 +269,17 @@ pub fn probe_devanagari_mixed_chain(layout:&GsubLayout,program:&CompiledGsubProg
 pub fn probe_devanagari_mixed_prebase_matra(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
     run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
     l:IndicProbeLimits)->Result<MaskedGsubResult,Error>{
-    mixed_chain_impl(layout,program,run,text,p,s,l,true)
+    mixed_chain_impl(layout,program,run,text,p,s,l,true,None)
+}
+/// Opt-in component history for the bounded mixed matra contraction stage.
+pub fn probe_devanagari_mixed_prebase_matra_with_ligature_trace(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
+    run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
+    l:IndicProbeLimits,trace:LigatureTraceLimits)->Result<MaskedGsubResult,Error>{
+    mixed_chain_impl(layout,program,run,text,p,s,l,true,Some(trace))
 }
 fn mixed_chain_impl(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
     run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
-    l:IndicProbeLimits,matra:bool)->Result<MaskedGsubResult,Error>{
+    l:IndicProbeLimits,matra:bool,trace:Option<LigatureTraceLimits>)->Result<MaskedGsubResult,Error>{
     let plan=program.validated_plan().ok_or(Error::Invalid("Mixed chain plan"))?;
     if !matches!(&plan.script,b"dev2"|b"deva")||plan.features.is_empty(){
         return Err(Error::Unsupported("Mixed chain script or feature"));
@@ -314,8 +320,13 @@ fn mixed_chain_impl(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
     if reph.is_empty()||half.is_empty(){return Err(Error::Unsupported("Mixed chain missing feature"));}
     let masks=ScalarFeatureMasks::build(plan,n,&overrides,l.masks)?;
     let specs=[ShapeStageSpec{features:reph},ShapeStageSpec{features:half}];
-    let (_,result,_,_)=execute_staged_gsub_traced(program,run,&[],&masks,&specs,l.stages.schedule,
-        l.gsub,l.provenance,l.stages.max_mask_work)?;
+    let (_,result,_,_)=if let Some(trace)=trace{
+        execute_staged_gsub_with_ligature_trace(program,run,&[],&masks,&specs,l.stages.schedule,
+            l.gsub,l.provenance,l.stages.max_mask_work,trace)?
+    }else{
+        execute_staged_gsub_traced(program,run,&[],&masks,&specs,l.stages.schedule,
+            l.gsub,l.provenance,l.stages.max_mask_work)?
+    };
     let mut left=l.max_evidence_work;
     charge(&mut left,n)?;charge(&mut left,result.provenance.glyphs().len())?;
     charge(&mut left,result.provenance.reference_count())?;

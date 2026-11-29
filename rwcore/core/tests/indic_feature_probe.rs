@@ -339,3 +339,34 @@ fn matra_context_fixture()->Vec<u8>{
     let mut l=GsubProgramExecLimits::default();l.expansion.context.max_glyphs=1;
     assert!(matches!(probe_prebase_matra_variant(&layout,&program,&[20,21],l),Err(Error::Limit(_))));
 }
+
+
+#[test]fn mixed_matra_opt_in_native_ligature_history(){
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"rphf",*b"half"],Default::default()).unwrap().unwrap();
+    let p=bundled_indic_properties().unwrap();let s=bundled_script_properties().unwrap();
+    let (_,n)=source("र्क्ति");
+    let gd=face.table(*b"GDEF").map(|b|parse_gdef_with_mark_set_limits(b,n,Default::default(),Default::default()).unwrap());
+    let program=compile_gsub_plan_program(b,&plan,n,gd.as_ref(),Default::default()).unwrap();
+    for t in ["र्क्ति","र्क्क्ति","र्स्ति"]{
+        let (r,_)=source(t);
+        let old=probe_devanagari_mixed_prebase_matra(&layout,&program,&r,t,&p,&s,Default::default()).unwrap();
+        let new=probe_devanagari_mixed_prebase_matra_with_ligature_trace(&layout,&program,&r,t,&p,&s,Default::default(),Default::default()).unwrap();
+        assert_eq!(old.execution.expansion.execution.glyphs,new.execution.expansion.execution.glyphs);
+        assert_eq!(old.glyph_masks,new.glyph_masks);
+        let (events,_)=new.provenance.ligature_trace_stats().unwrap();
+        let count=(r.scalars().len()-2)/2;
+        assert_eq!(events as usize,count);
+        for (i,g) in new.provenance.glyphs().iter().enumerate(){
+            assert_eq!(g.sources(),old.provenance.glyphs()[i].sources());
+            if i<count{
+                let lineage=g.ligature_lineage().unwrap();
+                assert!(!lineage.ambiguous());
+                assert_eq!(lineage.components(),&[vec![2*i],vec![2*i+1]]);
+            }else{assert!(g.ligature_lineage().is_none());}
+        }
+        assert!(matches!(probe_devanagari_mixed_prebase_matra_with_ligature_trace(&layout,&program,&r,t,&p,&s,
+            Default::default(),LigatureTraceLimits{max_events:0,..Default::default()}),Err(Error::Limit(_))));
+    }
+}
