@@ -16,6 +16,20 @@ const STATES:[(u32,u8,u8,bool);47]=[
 (0x0221,37,34,false),(0x0141,38,35,false),(0x0111,39,36,false),(0x0085,40,37,false),
 (0x0049,41,38,false),(0x0025,42,39,false),(0x0015,43,40,false),(0x0009,44,41,false),
 (0x0005,45,42,false),(0x0001,45,43,false),(0x5601,46,46,false)];
+// Derive both MPS polarities from the normative 47-state table.
+// Each entry contains Qe and the two already-packed successor states.
+const fn packed_states()->[(u32,u8,u8);94]{
+    let mut out=[(0,0,0);94];
+    let mut i=0;
+    while i<94{
+        let (qe,nm,nl,sw)=STATES[i/2];
+        let m=(i&1) as u8;
+        out[i]=(qe,(nm<<1)|m,(nl<<1)|(m^(sw as u8)));
+        i+=1;
+    }
+    out
+}
+const PACKED_STATES:[(u32,u8,u8);94]=packed_states();
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub struct Context{packed:u8}
 impl Context{
@@ -77,6 +91,29 @@ impl<'a> Decoder<'a>{
     }
     #[inline]
     pub fn decode(&mut self,cx:&mut Context)->Result<u8>{
+        if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
+        self.left-=1;
+        let (qe,nm,nl)=PACKED_STATES[usize::from(cx.packed)];
+        self.a-=qe;
+        let m=cx.mps();
+        // Both exchange branches use the same conditional exchange.
+        // The upper interval has a normalized MPS fast path.
+        let lps;
+        if self.c>>16<qe{
+            lps=self.a>=qe;
+            self.a=qe;
+        }else{
+            self.c-=qe<<16;
+            if self.a>=0x8000{return Ok(m);}
+            lps=self.a<qe;
+        }
+        cx.packed=if lps{nl}else{nm};
+        self.renorm();
+        Ok(m^u8::from(lps))
+    }
+    #[cfg(test)]
+    #[inline]
+    fn decode_unpacked_transition(&mut self,cx:&mut Context)->Result<u8>{
         if self.left==0{return Err(Error::Limit("JPX MQ symbols"));}
         self.left-=1;
         let (qe,nm,nl,sw)=STATES[usize::from(cx.state())];
@@ -387,6 +424,35 @@ mod tests{
         }
         assert!(Context::new(47,0).is_err());
         assert!(Context::new(0,2).is_err());
+    }
+    #[test]
+    fn packed_transition_table_and_decode_trace(){
+        for (i,&(qe,nm,nl)) in PACKED_STATES.iter().enumerate(){
+            let state=(i/2) as u8;
+            let m=(i&1) as u8;
+            let (q,sm,sl,sw)=STATES[usize::from(state)];
+            assert_eq!((qe,nm,nl),(q,(sm<<1)|m,(sl<<1)|(m^u8::from(sw))));
+            assert!(nm<94&&nl<94);
+        }
+        let streams:[&[u8];6]=[&[0,0,0],&[255,0x8f,0,255,0xac],&[255,0xac],
+            &[0x12,0x34,0x56,0x78],&[255],&[0x84,0xc7,0x3b,0xfc]];
+        for data in streams{
+            for state in 0..47{
+                for mps in 0..=1{
+                    let mut a=Context::new(state,mps).unwrap();
+                    let mut b=a;
+                    let mut x=Decoder::new(data,1024).unwrap();
+                    let mut y=Decoder::new(data,1024).unwrap();
+                    for _ in 0..1024{
+                        assert_eq!(x.decode(&mut a),y.decode_unpacked_transition(&mut b));
+                        assert_eq!(a,b);equal_registers(&x,&y);
+                    }
+                    assert!(x.decode(&mut a).is_err());
+                    assert!(y.decode_unpacked_transition(&mut b).is_err());
+                    assert_eq!(a,b);equal_registers(&x,&y);
+                }
+            }
+        }
     }
     #[test]fn table_integrity(){
         assert_eq!(STATES.len(),47);
