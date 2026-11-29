@@ -157,3 +157,26 @@ fn mark_ligature_bytes(c:u16)->Vec<u8>{
     assert_eq!(x.shaped.positioning.design_origins,y.shaped.positioning.design_origins);
     assert_eq!(x.shaped.provenance.ligature_trace_stats().unwrap().0,0);
 }
+
+
+#[test]fn reordered_ligature_mapping_preserves_occurrence_ownership(){
+    let (r,_,n)=setup("ACBCACBC");let a=r.glyphs()[0].glyph_id;let c=r.glyphs()[1].glyph_id;let b=r.glyphs()[2].glyph_id;
+    let gd=gdef(n,20,c);let original=trace(&r,n,&gd,a,b);
+    let expected=map_gpos_ligature_sources(&original,&gd,Default::default()).unwrap();
+    for order in [[0,1,2,3,4,5],[5,4,3,2,1,0],[1,3,5,0,4,2]]{
+        let mut ledger=original.clone();ledger.reorder(&order).unwrap();let before=ledger.clone();
+        assert_eq!(map_reordered_gpos_ligature_sources(&ledger,&gd,Default::default()).unwrap(),
+            order.iter().map(|&i|expected[i].clone()).collect::<Vec<_>>());
+        assert_eq!(ledger,before);
+    }
+}
+#[test]fn reordered_ligature_mapping_rejects_ambiguous_and_bounded_inputs(){
+    let (r,_,n)=setup("ACB");let a=r.glyphs()[0].glyph_id;let c=r.glyphs()[1].glyph_id;let b=r.glyphs()[2].glyph_id;
+    let gd=gdef(n,20,c);let mut ledger=trace(&r,n,&gd,a,b);
+    ledger.reorder(&[1,0]).unwrap();
+    assert!(matches!(map_reordered_gpos_ligature_sources(&ledger,&gd,LigatureMappingLimits{max_work:1,..Default::default()}),Err(Error::Limit(_))));
+    ledger.expand(0,&[c,c]).unwrap();
+    assert!(matches!(map_reordered_gpos_ligature_sources(&ledger,&gd,Default::default()),Err(Error::Unsupported(_))));
+    let untracked=ProvenanceLedger::from_run(&r,n,Default::default()).unwrap();
+    assert!(matches!(map_reordered_gpos_ligature_sources(&untracked,&gd,Default::default()),Err(Error::Invalid(_))));
+}
