@@ -331,6 +331,9 @@ jobs:
       - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked refinement_large_decode_paired_performance -- --nocapture
         env:
           RPCORE_REFINEMENT_BENCH: '1'
+      - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked generic_full_decode_paired_performance -- --nocapture
+        env:
+          RPCORE_GENERIC_BENCH: '1'
       - run: |
           mkdir -p rpcore/target/jbig2-performance
           rustc -Vv > rpcore/target/jbig2-performance/rust-version.txt

@@ -208,6 +208,9 @@ pub fn decode_arithmetic(data:&[u8],work_limit:u64)->Result<DecodedGeneric>{
     decode_arithmetic_body(header,payload,work_limit)
 }
 fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Result<DecodedGeneric>{
+    decode_arithmetic_impl(header,payload,work_limit,true)
+}
+fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     use super::qm::{Context,Decoder};
     let (neighborhood,typical_prediction)=match header.coding{
         Coding::Arithmetic{neighborhood,typical_prediction}=>(neighborhood,typical_prediction),
@@ -230,7 +233,7 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
     let mut ltp=false;
     let mut decisions=0usize;
     let mut copied_rows=0u32;
-    let nominal=neighborhood==Neighborhood::nominal(template);
+    let nominal=use_rolling&&neighborhood==Neighborhood::nominal(template);
     for y in 0..r.height{
         if typical_prediction{
             let sltp=decoder.decode(&mut contexts[template.sltp_context()])?!=0;
@@ -307,6 +310,60 @@ mod tests{
     fn body(flags:u8,at_bytes:&[u8])->Vec<u8>{
         let mut b=Vec::new();for v in [13u32,7,2,3]{b.extend(v.to_be_bytes());}
         b.push(0);b.push(flags);b.extend(at_bytes);b
+    }
+    #[test]
+    fn generic_full_decode_paired_performance(){
+        if std::env::var_os("RPCORE_GENERIC_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        let mut rng=0x761be923u32;
+        let mut payload=Vec::with_capacity(131074);
+        for _ in 0..131072{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            payload.push((rng>>24) as u8 & 0x7f);
+        }
+        payload.extend_from_slice(&[255,172]);
+        for template in T{
+            for typical_prediction in [false,true]{
+                let header=GenericHeader{
+                    region:RegionInfo{width:1024,height:768,x:0,y:0,op:bitmap::ComposeOp::Or},
+                    coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
+                };
+                let run=|rolling:bool|{
+                    let start=Instant::now();
+                    let d=decode_arithmetic_impl(header.clone(),black_box(&payload),MAX_GENERIC_WORK,rolling).unwrap();
+                    (start.elapsed().as_nanos(),black_box(d))
+                };
+                let mut rolling=Vec::new();let mut general=Vec::new();
+                for i in 0..7{
+                    let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+                    assert_eq!(a.1,b.1);
+                    if i==0{
+                        println!("Generic workload {:?} tp {} decisions {} copied_rows {}",template,typical_prediction,a.1.decisions,a.1.copied_rows);
+                    }else{rolling.push(a.0);general.push(b.0);}
+                }
+                rolling.sort_unstable();general.sort_unstable();
+                let a=(rolling[2]+rolling[3])/2;let b=(general[2]+general[3])/2;
+                assert!(a>0&&b>0);
+                println!("Generic full decode {:?} tp {}: rolling_ns {a} general_ns {b} speedup {:.4} trials 6 pixels 786432",template,typical_prediction,b as f64/a as f64);
+            }
+        }
+    }
+    #[test]
+    fn generic_production_matches_general_decode(){
+        let payload=[0x12,0x34,0x56,0x78,255,172];
+        for template in T{
+            for typical_prediction in [false,true]{
+                for width in [1,7,8,9,17,33]{
+                    let header=GenericHeader{
+                        region:RegionInfo{width,height:9,x:0,y:0,op:bitmap::ComposeOp::Or},
+                        coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
+                    };
+                    let a=decode_arithmetic_body(header.clone(),&payload,MAX_GENERIC_WORK).unwrap();
+                    let b=decode_arithmetic_impl(header,&payload,MAX_GENERIC_WORK,false).unwrap();
+                    assert_eq!(a,b);
+                }
+            }
+        }
     }
     #[test]fn generic_nominal_one_hot(){
         // Independent coordinate lists in high-to-low reading order
