@@ -893,3 +893,42 @@ fn mixed_joint_fixture(ra:u16,ka:u16,h:u16)->Vec<u8>{
     assert!(matches!(run(&[],LTR,IndicProbeLimits{max_evidence_work:17,..Default::default()}),Err(Error::Limit(_))));
     assert!(run(&[],LTR,IndicProbeLimits{max_evidence_work:18,..Default::default()}).is_ok());
 }
+
+
+#[test]fn mixed_matra_joint_native_permutation_and_origins(){
+    let f=parse_font(INDIC_FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let properties=bundled_indic_properties().unwrap();let scripts=bundled_script_properties().unwrap();
+    let pl=parse_gpos_layout(face.table(*b"GPOS").unwrap(),Default::default()).unwrap();
+    let pp=build_gpos_base_plan(&pl,*b"dev2",None,&[],Default::default()).unwrap().unwrap();
+    let ps=if pp.features.is_empty(){vec![]}else{vec![ShapeStageSpec{features:pp.features.clone()}]};
+    let position=FaceStageRequest{specs:&ps,overrides:&[],masks:Default::default(),stages:Default::default()};
+    let metrics=parse_font_metrics(face,Default::default()).unwrap();
+    for t in ["र्क्ति","र्क्क्ति","र्स्ति"]{
+        for flow in [LTR,RTL]{
+            let o=FaceShapeOptions{script:*b"dev2",language:None,substitution_tags:&[*b"rphf",*b"half"],
+                positioning_tags:&[],alternates:&[],flow,allow_missing_glyphs:false,require_requested_features:true};
+            let x=shape_font_face_mixed_prebase_matra(face,o,Default::default(),position,
+                IndicJointRequest{text:t,properties:&properties,scripts:&scripts,reorder:Default::default()},Default::default()).unwrap().shaped;
+            let n=x.logical_glyphs.len();let scalar_count=t.chars().count();
+            let mut order=vec![n-1];order.extend(1..n-1);order.push(0);
+            assert_eq!(x.placement.order,order);
+            assert_eq!(x.placement.base_glyph,n-2);
+            let expected:Vec<_>=order.iter().map(|&i|x.logical_glyphs[i]).collect();
+            assert_eq!(x.shaped.substitution.expansion.execution.glyphs,expected);
+            for (i,&old) in order.iter().enumerate(){assert_eq!(x.placement.inverse[old],i);}
+            assert_eq!(x.shaped.provenance.glyphs()[0].sources(),&[scalar_count-1]);
+            assert_eq!(x.shaped.provenance.glyphs()[n-2].sources(),&[scalar_count-2]);
+            assert_eq!(x.shaped.provenance.glyphs()[n-1].sources(),&[0,1]);
+            assert_eq!(x.glyph_masks[0],0);assert_eq!(x.glyph_masks[n-2],0);
+            let mut pen=0;
+            for (i,g) in x.shaped.provenance.glyphs().iter().enumerate(){
+                if i>0&&i<n-2{assert_eq!(g.sources(),&[2*i,2*i+1]);}
+                let w=i32::from(metrics.glyph(g.glyph_id).unwrap().advance_width);
+                assert_eq!(x.shaped.design_advances[i],(w,0));
+                if flow==RTL{pen-=w;}
+                assert_eq!(x.shaped.positioning.design_origins[i],(pen,0));
+                if flow==LTR{pen+=w;}
+            }
+        }
+    }
+}

@@ -640,3 +640,6 @@ CI #266: 6aa32aadd768da7a1df24661230293d7159d8a96, https://github.com/trade3403/
 
 
 CI #267: f58dda6ae6a7177c30ad14d926ca92bf876dadf0, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46204096641, exact SHA three raw logs; 1606/platform, 4818 total, zero failed/ignored; Release Ubuntu 13.39s, Windows 28.56s, macOS 25.46s. All three native mixed cases admitted [506,232,71], [506,232,232,71], [506,256,71]; synthetic nonzero mask oracle passed.
+
+
+CI #268: 9238f5a1dd610e9e85245fd226353eb2633fa4a4, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46206674045, exact SHA three raw logs; 1607/platform, 4821 total, zero failed/ignored; Release Ubuntu 18.61s, Windows 28.72s, macOS 24.52s. Mandatory native nominal matra partitions passed on all platforms.
