@@ -182,3 +182,28 @@ fn half_chain_fixture(t:&str,kind:u16,sub:&[u16],l:IndicProbeLimits)->Result<Mas
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/mixed-chain-native.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
 }
+
+
+#[test]fn mixed_prebase_matra_native_nominal_partition(){
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"rphf",*b"half"],Default::default()).unwrap().unwrap();
+    let p=bundled_indic_properties().unwrap();let s=bundled_script_properties().unwrap();
+    let (_,n)=source("र्क्ति");
+    let gd=face.table(*b"GDEF").map(|b|parse_gdef_with_mark_set_limits(b,n,Default::default(),Default::default()).unwrap());
+    let program=compile_gsub_plan_program(b,&plan,n,gd.as_ref(),Default::default()).unwrap();
+    for (t,prefix) in [("र्क्ति",vec![506,232,71]),("र्क्क्ति",vec![506,232,232,71]),("र्स्ति",vec![506,256,71])]{
+        let (r,_)=source(t);let n=r.scalars().len();
+        let x=probe_devanagari_mixed_prebase_matra(&layout,&program,&r,t,&p,&s,Default::default()).unwrap();
+        let mut expected=prefix;expected.push(r.glyphs()[n-1].glyph_id);
+        assert_eq!(x.execution.expansion.execution.glyphs,expected);
+        let g=x.provenance.glyphs();let k=g.len()-2;
+        for (i,v) in g[..k].iter().enumerate(){assert_eq!(v.sources(),&[2*i,2*i+1]);}
+        assert_eq!(g[k].sources(),&[n-2]);assert_eq!(g[k+1].sources(),&[n-1]);
+        assert_eq!(x.glyph_masks[k..], [0,0]);
+    }
+    for t in ["र्क्त","र्क्ता","र्क्तिि","र्कि","क्क्ति","र्क्ति क्त"]{
+        let (r,_)=source(t);
+        assert!(matches!(probe_devanagari_mixed_prebase_matra(&layout,&program,&r,t,&p,&s,Default::default()),Err(Error::Unsupported(_))),"{t}");
+    }
+}

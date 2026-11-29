@@ -261,6 +261,19 @@ pub fn probe_devanagari_half_chain(layout:&GsubLayout,program:&CompiledGsubProgr
 pub fn probe_devanagari_mixed_chain(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
     run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
     l:IndicProbeLimits)->Result<MaskedGsubResult,Error>{
+    mixed_chain_impl(layout,program,run,text,p,s,l,false)
+}
+
+/// Restricted mixed chain with exactly one trailing U+093F nominal matra.
+/// Preserve the matra during GSUB; no contextual matra variant selection.
+pub fn probe_devanagari_mixed_prebase_matra(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
+    run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
+    l:IndicProbeLimits)->Result<MaskedGsubResult,Error>{
+    mixed_chain_impl(layout,program,run,text,p,s,l,true)
+}
+fn mixed_chain_impl(layout:&GsubLayout,program:&CompiledGsubProgram<'_>,
+    run:&SourceRun,text:&str,p:&IndicProperties,s:&UnicodeScriptProperties,
+    l:IndicProbeLimits,matra:bool)->Result<MaskedGsubResult,Error>{
     let plan=program.validated_plan().ok_or(Error::Invalid("Mixed chain plan"))?;
     if !matches!(&plan.script,b"dev2"|b"deva")||plan.features.is_empty(){
         return Err(Error::Unsupported("Mixed chain script or feature"));
@@ -268,11 +281,16 @@ pub fn probe_devanagari_mixed_chain(layout:&GsubLayout,program:&CompiledGsubProg
     if plan.features.len()>64{return Err(Error::Limit("Mixed chain features"));}
     let candidates=devanagari_feature_candidates(text,p,s,l.candidates)?;
     let n=run.scalars().len();let count=candidates.candidates.len();
-    if count<2||count.checked_mul(2).and_then(|v|v.checked_add(1))!=Some(n)||
+    let suffix=if matra{2}else{1};
+    if n<suffix||matra&&run.scalars().last().map(|v|v.character)!=Some('\u{093f}'){
+        return Err(Error::Unsupported("Mixed matra scope"));
+    }
+    let base=n-suffix;
+    if count<2||count.checked_mul(2).and_then(|v|v.checked_add(suffix))!=Some(n)||
         candidates.plan.logical.clusters.len()!=1||
         candidates.candidates.iter().enumerate().any(|(i,c)|
             c.kind!=(if i==0{IndicProbeKind::Reph}else{IndicProbeKind::Half})||
-            (c.scalar_start,c.scalar_end,c.base_candidate)!=(2*i,2*i+2,n-1)){
+            (c.scalar_start,c.scalar_end,c.base_candidate)!=(2*i,2*i+2,base)){
         return Err(Error::Unsupported("Mixed chain scope"));
     }
     if run.byte_len()!=text.len()||n!=candidates.plan.logical.scalars.len()||run.glyphs().len()!=n||
@@ -289,7 +307,7 @@ pub fn probe_devanagari_mixed_chain(layout:&GsubLayout,program:&CompiledGsubProg
         match &layout.features.get(id as usize).ok_or(Error::Invalid("Mixed chain feature index"))?.tag{
             b"rphf"=>{reph.push(id);overrides.push(FeatureMaskOverride{feature:id,start:2,end:n,enabled:false});}
             b"half"=>{half.push(id);overrides.push(FeatureMaskOverride{feature:id,start:0,end:2,enabled:false});
-                overrides.push(FeatureMaskOverride{feature:id,start:n-1,end:n,enabled:false});}
+                overrides.push(FeatureMaskOverride{feature:id,start:base,end:n,enabled:false});}
             _=>return Err(Error::Unsupported("Mixed chain unrelated feature")),
         }
     }
@@ -302,8 +320,9 @@ pub fn probe_devanagari_mixed_chain(layout:&GsubLayout,program:&CompiledGsubProg
     charge(&mut left,n)?;charge(&mut left,result.provenance.glyphs().len())?;
     charge(&mut left,result.provenance.reference_count())?;
     let g=result.provenance.glyphs();
-    if g.len()!=count+1||g[..count].iter().enumerate().any(|(i,v)|v.sources()!=[2*i,2*i+1])||
-        g[count].sources()!=[n-1]||g[count].glyph_id!=run.glyphs()[n-1].glyph_id{
+    if g.len()!=count+suffix||g[..count].iter().enumerate().any(|(i,v)|v.sources()!=[2*i,2*i+1])||
+        g[count..].iter().enumerate().any(|(i,v)|v.sources()!=[base+i]||
+            v.glyph_id!=run.glyphs()[base+i].glyph_id){
         return Err(Error::Unsupported("Mixed chain exact partition"));
     }
     Ok(result)
