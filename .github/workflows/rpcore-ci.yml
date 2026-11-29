@@ -367,6 +367,9 @@ jobs:
       - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked generic_full_decode_paired_performance -- --nocapture
         env:
           RPCORE_GENERIC_BENCH: '1'
+      - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked generic_row_register_paired_performance -- --nocapture
+        env:
+          RPCORE_GENERIC_BENCH: '1'
       - run: cargo test --manifest-path rpcore/Cargo.toml --release --locked bitmap_direct_sample_paired_performance -- --nocapture
         env:
           RPCORE_BITMAP_BENCH: '1'
