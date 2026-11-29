@@ -254,13 +254,26 @@ fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_
                 continue;
             }
         }
-        let mut rolling=nominal.then(||NominalRow::new(&image,y,template));
-        for x in 0..r.width{
-            let cx=if let Some(ref row)=rolling{row.context()}else{neighborhood.context(&image,x,y)?};
-            let bit=decoder.decode(&mut contexts[cx])?!=0;
-            decisions+=1;
-            image.set(x,y,bit)?;
-            if let Some(ref mut row)=rolling{row.advance(&image,x,y,bit);}
+        if nominal{
+            let mut row=NominalRow::new(&image,y,template);
+            let mut byte=0u8;
+            for x in 0..r.width{
+                let bit=decoder.decode(&mut contexts[row.context()])?!=0;
+                decisions+=1;
+                if bit{byte|=0x80u8>>(x%8);}
+                row.advance(&image,x,y,bit);
+                if x%8==7||x+1==r.width{
+                    image.write_row_byte(y,x/8,byte)?;
+                    byte=0;
+                }
+            }
+        }else{
+            for x in 0..r.width{
+                let cx=neighborhood.context(&image,x,y)?;
+                let bit=decoder.decode(&mut contexts[cx])?!=0;
+                decisions+=1;
+                image.set(x,y,bit)?;
+            }
         }
     }
     // Marker fill is normative, not an authenticity check; unused encoded

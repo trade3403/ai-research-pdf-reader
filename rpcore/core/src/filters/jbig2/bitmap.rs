@@ -95,6 +95,18 @@ impl Bitmap{
         if black{self.bytes[i]|=m;}else{self.bytes[i]&=!m;}
         Ok(())
     }
+    /// Write one decoded MSB-first byte. The final partial byte is masked
+    /// to preserve canonical zero padding even for a noncanonical caller.
+    pub(super) fn write_row_byte(&mut self,y:u32,byte:u32,value:u8)->Result<()>{
+        if y>=self.height||byte as usize>=self.stride{
+            return Err(Error::Invalid("JBIG2 bitmap byte coordinate"));
+        }
+        let byte=byte as usize;
+        let rem=self.width%8;
+        let value=if byte+1==self.stride&&rem!=0{value&(255u8<<(8-rem))}else{value};
+        self.bytes[y as usize*self.stride+byte]=value;
+        Ok(())
+    }
     /// Copy a completed previous row, including canonical zero padding.
     pub(super) fn copy_previous_row(&mut self,y:u32)->Result<()>{
         if y==0||y>=self.height{return Err(Error::Invalid("JBIG2 previous row coordinate"));}
@@ -232,6 +244,24 @@ mod tests{
         let a=(fast[3]+fast[4])/2;let b=(slow[3]+slow[4])/2;
         assert!(a>0&&b>0);
         println!("Bitmap direct sample paired: direct_ns {a} checked_ns {b} speedup {:.4} trials 8 samples {}",b as f64/a as f64,770*1028);
+    }
+    #[test]
+    fn bitmap_row_byte_matches_scalar_and_masks_padding(){
+        for w in [1u32,2,7,8,9,15,16,17,33,65,129]{
+            let mut packed=Bitmap::new(w,3,true).unwrap();
+            let mut scalar=Bitmap::new(w,3,true).unwrap();
+            for y in 0..3{for byte in 0..packed.stride() as u32{
+                let value=(byte*37+y*91+13) as u8;
+                packed.write_row_byte(y,byte,value).unwrap();
+                for x in byte*8..(byte*8+8).min(w){
+                    scalar.set(x,y,value&(0x80u8>>(x%8))!=0).unwrap();
+                }
+            }}
+            assert_eq!(packed,scalar);
+            assert!(packed.write_row_byte(3,0,255).is_err());
+            assert!(packed.write_row_byte(0,packed.stride() as u32,255).is_err());
+            assert_eq!(packed,scalar);
+        }
     }
     #[test]fn bitmap_msb_padding(){
         let mut b=Bitmap::new(9,2,true).unwrap();
