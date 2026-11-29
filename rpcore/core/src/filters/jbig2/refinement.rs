@@ -159,12 +159,28 @@ fn refinement_nominal_packed_context_matches_general(){
 // Rolling contexts for one nominal refinement row. Previous target row
 // and reference rows are immutable during this row; left is the last
 // reconstructed bit (including implicit prediction).
-struct RollingContext{t:usize,top:usize,mid:usize,bottom:usize,left:usize,rx:i128,ry:i128,y:i128}
+struct RollingContext{t:usize,top:usize,mid:usize,bottom:usize,left:usize,rx:i128,
+    dst_base:Option<usize>,src_bases:[Option<usize>;3],dst_width:i128,src_width:i128}
+#[inline]
+fn history_base(image:&Bitmap,y:i128)->Option<usize>{
+    if y<0||y>=i128::from(image.height()){None}
+    else{Some(y as usize*image.stride())}
+}
+#[inline]
+fn history_bit(image:&Bitmap,base:Option<usize>,width:i128,x:i128)->usize{
+    if x<0||x>=width{return 0;}
+    if let Some(base)=base{
+        let x=x as usize;
+        usize::from(image.packed()[base+x/8]&(0x80u8>>(x%8))!=0)
+    }else{0}
+}
 impl RollingContext{
     fn new(dst:&Bitmap,src:&Bitmap,y:u32,dx:i64,dy:i64)->Self{
         let y=i128::from(y);let rx=-i128::from(dx);let ry=y-i128::from(dy);
         Self{t:three(dst,0,y-1),top:three(src,rx,ry-1),mid:three(src,rx,ry),
-            bottom:three(src,rx,ry+1),left:0,rx,ry,y}
+            bottom:three(src,rx,ry+1),left:0,rx,
+            dst_base:history_base(dst,y-1),src_bases:[history_base(src,ry-1),history_base(src,ry),history_base(src,ry+1)],
+            dst_width:i128::from(dst.width()),src_width:i128::from(src.width())}
     }
     #[inline]
     fn context(&self,template:Template)->usize{
@@ -186,11 +202,25 @@ impl RollingContext{
     fn advance(&mut self,dst:&Bitmap,src:&Bitmap,x:u32,bit:bool){
         let next=i128::from(x)+2;
         let r=self.rx+2;
-        self.t=((self.t<<1)&7)|usize::from(sample(dst,next,self.y-1));
-        self.top=((self.top<<1)&7)|usize::from(sample(src,r,self.ry-1));
-        self.mid=((self.mid<<1)&7)|usize::from(sample(src,r,self.ry));
-        self.bottom=((self.bottom<<1)&7)|usize::from(sample(src,r,self.ry+1));
+        self.t=((self.t<<1)&7)|history_bit(dst,self.dst_base,self.dst_width,next);
+        self.top=((self.top<<1)&7)|history_bit(src,self.src_bases[0],self.src_width,r);
+        self.mid=((self.mid<<1)&7)|history_bit(src,self.src_bases[1],self.src_width,r);
+        self.bottom=((self.bottom<<1)&7)|history_bit(src,self.src_bases[2],self.src_width,r);
         self.left=usize::from(bit);self.rx+=1;
+    }
+}
+#[cfg(test)]
+#[test]
+fn refinement_history_offsets_match_sample(){
+    for w in [1u32,7,8,9,17,33,129]{
+        let mut image=Bitmap::new(w,7,false).unwrap();
+        for y in 0..7{for x in 0..w{image.set(x,y,(x*13+y*7)%11<5).unwrap();}}
+        for y in (-2i128..9).chain([i128::from(i64::MIN)-1,i128::from(i64::MAX)+1]){
+            let base=history_base(&image,y);
+            for x in (-3i128..i128::from(w)+3).chain([i128::from(i64::MIN)-1,i128::from(i64::MAX)+1]){
+                assert_eq!(history_bit(&image,base,i128::from(w),x),usize::from(sample(&image,x,y)));
+            }
+        }
     }
 }
 #[cfg(test)]
