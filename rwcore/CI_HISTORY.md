@@ -667,3 +667,5 @@ CI #275: 06ba9d2c7836e4b519f57f3e71ccee5c811593af, https://github.com/trade3403/
 
 
 CI #276: f593fee96d2c0dba42d256daf30ae28ef6073d8c, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46228613413, exact SHA three raw logs; 1615/platform, 4845 total, zero failed/ignored; Release Ubuntu 17.07s, Windows 17.17s, macOS 14.80s. HB diagnostic 3 rows, IDs exact 1/3, full exact 0/3. Second row advance max error 73, origin max error 137; first and third rows matra/Reph IDs differ. Third row numerical widths/origins equal despite different IDs.
+
+| [#294](https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46310216279) | 27a79c3d890dccd1fd5c14e7df3ab7d32a489bb3 | 1627/1627 | 1627/1627 | 1627/1627 | All passed |

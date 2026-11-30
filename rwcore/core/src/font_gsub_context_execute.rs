@@ -641,6 +641,9 @@ pub fn execute_gsub_program_with_ligature_trace(program:&CompiledGsubProgram<'_>
 pub fn execute_gsub_program_on_provenance(program:&CompiledGsubProgram<'_>,
     ledger:crate::ProvenanceLedger,choices:&[GsubAlternateSelection],limits:GsubProgramExecLimits)
     ->Result<(GsubProgramExecResult,crate::ProvenanceLedger),Error>{
+    if ledger.glyph_domain()!=program.glyph_count(){
+        return Err(Error::Invalid("gsub continuation glyph domain"));
+    }
     if ledger.glyphs().len()>limits.expansion.context.max_glyphs{
         return Err(Error::Limit("gsub continuation input"));
     }

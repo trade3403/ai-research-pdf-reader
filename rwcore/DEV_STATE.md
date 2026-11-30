@@ -407,3 +407,8 @@ CI #288: 96476cc59c50d940b6712872b628111341ac7d71, https://github.com/trade3403/
 
 
 CI #289: 4a37ab566f1e6006b649f595e78be3f829f454b7, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46295333708 : 1625/platform, 4875 total; nine mandatory native admissions and combined positioning exact test passed. Release Windows 21.33s, Ubuntu 11.54s, macOS 18.38s. C4.6h13h adds separate live HarfBuzz exact gate and artifact for traced combined dist/abvm/blwm results, retaining the dist-only gate. Expected unchanged counts; CI pending. Only three retained samples, not general Indic parity. Next expand native cases with nonzero mark offsets and additional fonts.
+
+
+CI #294: 27a79c3d890dccd1fd5c14e7df3ab7d32a489bb3, https://github.com/trade3403/ai-research-pdf-reader/actions/runs/46310216279 : exact SHA in three raw logs, 1627/platform, 4881 total, zero failed/ignored; release macOS 15.67s, Windows 25.83s, Ubuntu 17.42s. Native pres structural continuation [32,242,71,506] -> [549,442,506], nested contraction ambiguous, Reph lineage retained.
+
+C4.6h14d (bounded first batch): require matching ledger/program glyph domains, enforce native exact structural output, source/component partitions and cumulative trace events, input budget regression and mismatched-domain test. 1628/platform expected; CI pending, no local compile. Do not admit ambiguous component mapping to GPOS or change existing joint placement policy. Next investigate explicit structural placement/mask projection and safe nonligature GDEF handling after green.

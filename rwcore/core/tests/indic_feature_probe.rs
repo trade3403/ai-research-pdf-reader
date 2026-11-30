@@ -390,7 +390,23 @@ fn matra_context_fixture()->Vec<u8>{
     let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
     let pres=compile_gsub_plan_program(b,&plan,n,Some(&gd),Default::default()).unwrap();
     let ordinary=execute_gsub_program(&pres,&before,&[],Default::default()).unwrap();
+    let mut limited=GsubProgramExecLimits::default();
+    limited.expansion.context.max_glyphs=before.len()-1;
+    assert!(matches!(execute_gsub_program_on_provenance(&pres,ledger.clone(),&[],limited),Err(Error::Limit(_))));
+    let prior_events=ledger.ligature_trace_stats().unwrap().0;
     let (out,ledger)=execute_gsub_program_on_provenance(&pres,ledger,&[],Default::default()).unwrap();
+    assert_eq!(before,vec![32,242,71,506]);
+    assert_eq!(out.expansion.execution.glyphs,vec![549,442,506]);
+    assert_eq!(ledger.ligature_trace_stats().unwrap().0,prior_events+1);
+    let g=ledger.glyphs();
+    assert_eq!(g[0].sources(),&[5]);assert!(g[0].ligature_lineage().is_none());
+    assert_eq!(g[1].sources(),&[2,3,4]);
+    let merged=g[1].ligature_lineage().unwrap();
+    assert_eq!(merged.components(),&[vec![2,3],vec![4]]);assert!(merged.ambiguous());
+    assert_eq!(gd.glyph_class(g[1].glyph_id),gd.glyph_class(442));
+    assert_eq!(g[2].sources(),&[0,1]);
+    let reph=g[2].ligature_lineage().unwrap();
+    assert_eq!(reph.id(),1);assert!(!reph.ambiguous());
     assert_eq!(ordinary.expansion.execution.glyphs,out.expansion.execution.glyphs);
     let mut sources=ledger.glyphs().iter().flat_map(|g|g.sources().iter().copied()).collect::<Vec<_>>();
     sources.sort_unstable();assert_eq!(sources,(0..r.scalars().len()).collect::<Vec<_>>());
@@ -401,4 +417,16 @@ fn matra_context_fixture()->Vec<u8>{
     }
     let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/indic-pres-continuation.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();std::fs::write(path,report).unwrap();
+}
+
+#[test]
+fn continuation_rejects_mismatched_ledger_domain(){
+    let (r,n)=source("र्त्ति");
+    let f=parse_font(FONT,Default::default()).unwrap();let face=f.face(0).unwrap();
+    let b=face.table(*b"GSUB").unwrap();let layout=parse_gsub_layout(b,Default::default()).unwrap();
+    let gd=parse_gdef_with_mark_set_limits(face.table(*b"GDEF").unwrap(),n,Default::default(),Default::default()).unwrap();
+    let plan=build_gsub_base_plan(&layout,*b"dev2",None,&[*b"pres"],Default::default()).unwrap().unwrap();
+    let program=compile_gsub_plan_program(b,&plan,n,Some(&gd),Default::default()).unwrap();
+    let ledger=ProvenanceLedger::from_run(&r,n+1,Default::default()).unwrap();
+    assert!(matches!(execute_gsub_program_on_provenance(&program,ledger,&[],Default::default()),Err(Error::Invalid("gsub continuation glyph domain"))));
 }

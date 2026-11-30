@@ -93,6 +93,8 @@ impl ProvenanceLedger {
     pub fn ligature_trace_stats(&self)->Option<(u32,usize)>{self.trace.as_ref().map(|t|(t.events,t.work))}
     pub fn glyphs(&self)->&[TrackedGlyph]{&self.glyphs}
     pub fn scalar_count(&self)->usize{self.scalar_count}
+    /// Original glyph ID domain, retained across structural edits.
+    pub fn glyph_domain(&self)->u32{self.glyph_domain}
     pub fn reference_count(&self)->usize{self.refs}
     pub fn work(&self)->usize{self.work}
     fn check_id(&self,id:u16)->Result<(),Error>{
