@@ -132,6 +132,13 @@ impl NominalRow{
         let second=if index+1<stride{image.packed()[base+index+1]}else{0};
         (first<<shift)|(second>>(8-shift))
     }
+    // Sequential packed history reuses the next byte as the first byte
+    // of the following group. Missing rows and right padding are zero.
+    #[inline]
+    fn history_byte(&self,image:&Bitmap,base:Option<usize>,index:usize)->u8{
+        if index>=image.stride(){return 0;}
+        match base{Some(base)=>image.packed()[base+index],None=>0}
+    }
     #[inline]
     fn advance_entering(&mut self,bit:bool,prev:bool,older:bool){
         self.left=((self.left<<1)|usize::from(bit))&self.left_mask;
@@ -311,9 +318,9 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
 fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     // Aligned packed history avoids repeated coordinate arithmetic; the
     // canonical row padding and bounded byte index preserve edge semantics.
-    decode_arithmetic_reconstruction::<true,true,true,true,true>(header,payload,work_limit,use_rolling)
+    decode_arithmetic_reconstruction::<true,true,true,true,true,false>(header,payload,work_limit,use_rolling)
 }
-fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const COMBINED:bool,const ROW_REGISTER:bool,const BYTE_HISTORY:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
+fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const COMBINED:bool,const ROW_REGISTER:bool,const BYTE_HISTORY:bool,const STREAM_HISTORY:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     use super::qm::{Context,Decoder};
     let (neighborhood,typical_prediction)=match header.coding{
         Coding::Arithmetic{neighborhood,typical_prediction}=>(neighborhood,typical_prediction),
@@ -355,13 +362,27 @@ fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const 
                 // boundaries; completed-row history is immutable.
                 let (mask,p,o)=row.combined_masks();
                 let mut cx=row.context();
+                let mut prev_first=if STREAM_HISTORY{row.history_byte(&image,row.prev_base,0)}else{0};
+                let mut older_first=if STREAM_HISTORY&&row.older_mask!=0{row.history_byte(&image,row.older_base,0)}else{0};
                 for start in (0..r.width).step_by(8){
                     let end=start.saturating_add(8).min(r.width);
                     let mut byte=0u8;
-                    let mut prev=if BYTE_HISTORY{
+                    let mut prev=if STREAM_HISTORY{
+                        let next=row.history_byte(&image,row.prev_base,(start/8) as usize+1);
+                        let shift=(1+row.prev_right) as u32;
+                        let value=(prev_first<<shift)|(next>>(8-shift));
+                        prev_first=next;
+                        value
+                    }else if BYTE_HISTORY{
                         row.entering_aligned_byte(&image,row.prev_base,(start/8) as usize,(1+row.prev_right) as u32)
                     }else{row.entering_byte(&image,row.prev_base,i64::from(start)+1+row.prev_right)};
-                    let mut older=if row.older_mask==0{0}else if BYTE_HISTORY{
+                    let mut older=if row.older_mask==0{0}else if STREAM_HISTORY{
+                        let next=row.history_byte(&image,row.older_base,(start/8) as usize+1);
+                        let shift=(1+row.older_right) as u32;
+                        let value=(older_first<<shift)|(next>>(8-shift));
+                        older_first=next;
+                        value
+                    }else if BYTE_HISTORY{
                         row.entering_aligned_byte(&image,row.older_base,(start/8) as usize,(1+row.older_right) as u32)
                     }else{row.entering_byte(&image,row.older_base,i64::from(start)+1+row.older_right)};
                     for _ in start..end{
@@ -513,7 +534,7 @@ mod tests{
                 };
                 let run=|packed:bool|{
                     let start=Instant::now();
-                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,false,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
+                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,false,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,false,false,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
                     (start.elapsed().as_nanos(),black_box(d))
                 };
                 let mut rolling=Vec::new();let mut general=Vec::new();
@@ -550,7 +571,7 @@ mod tests{
                 };
                 let run=|packed:bool|{
                     let start=Instant::now();
-                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,true,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,true,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
+                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,true,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,true,false,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
                     (start.elapsed().as_nanos(),black_box(d))
                 };
                 let mut rolling=Vec::new();let mut general=Vec::new();
@@ -571,6 +592,7 @@ mod tests{
     #[test]
     fn generic_aligned_history_paired_performance(){
         if std::env::var_os("RPCORE_GENERIC_BENCH").is_none(){return;}
+        generic_stream_history_paired_performance();
         use std::{hint::black_box,time::Instant};
         let mut rng=0x761be923u32;
         let mut payload=Vec::with_capacity(131074);
@@ -587,7 +609,7 @@ mod tests{
                 };
                 let run=|packed:bool|{
                     let start=Instant::now();
-                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,true,true>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,true,true,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
+                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,true,true,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,true,true,false,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
                     (start.elapsed().as_nanos(),black_box(d))
                 };
                 let mut rolling=Vec::new();let mut general=Vec::new();
@@ -605,6 +627,42 @@ mod tests{
             }
         }
     }
+    fn generic_stream_history_paired_performance(){
+        if std::env::var_os("RPCORE_GENERIC_BENCH").is_none(){return;}
+        use std::{hint::black_box,time::Instant};
+        let mut rng=0x761be923u32;
+        let mut payload=Vec::with_capacity(131074);
+        for _ in 0..131072{
+            rng=rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            payload.push((rng>>24) as u8 & 0x7f);
+        }
+        payload.extend_from_slice(&[255,172]);
+        for template in T{
+            for typical_prediction in [false,true]{
+                let header=GenericHeader{
+                    region:RegionInfo{width:1024,height:768,x:0,y:0,op:bitmap::ComposeOp::Or},
+                    coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
+                };
+                let run=|packed:bool|{
+                    let start=Instant::now();
+                    let d=if packed{decode_arithmetic_reconstruction::<true,true,true,true,true,true>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}else{decode_arithmetic_reconstruction::<true,true,true,true,true,false>(header.clone(),black_box(&payload),MAX_GENERIC_WORK,true)}.unwrap();
+                    (start.elapsed().as_nanos(),black_box(d))
+                };
+                let mut rolling=Vec::new();let mut general=Vec::new();
+                for i in 0..7{
+                    let (a,b)=if i%2==0{(run(true),run(false))}else{let b=run(false);(run(true),b)};
+                    assert_eq!(a.1,b.1);
+                    if i==0{
+                        println!("Generic workload {:?} tp {} decisions {} copied_rows {}",template,typical_prediction,a.1.decisions,a.1.copied_rows);
+                    }else{rolling.push(a.0);general.push(b.0);}
+                }
+                rolling.sort_unstable();general.sort_unstable();
+                let a=(rolling[2]+rolling[3])/2;let b=(general[2]+general[3])/2;
+                assert!(a>0&&b>0);
+                println!("Generic streamed history {:?} tp {}: streamed_ns {a} baseline_ns {b} speedup {:.4} trials 6 pixels 786432",template,typical_prediction,b as f64/a as f64);
+            }
+        }
+    }
     #[test]
     fn generic_production_matches_general_decode(){
         let payload=[0x12,0x34,0x56,0x78,255,172];
@@ -616,13 +674,15 @@ mod tests{
                         coding:Coding::Arithmetic{neighborhood:Neighborhood::nominal(template),typical_prediction},
                     };
                     let a=decode_arithmetic_body(header.clone(),&payload,MAX_GENERIC_WORK).unwrap();
-                    let scalar=decode_arithmetic_reconstruction::<false,false,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let scalar=decode_arithmetic_reconstruction::<false,false,false,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
                     let b=decode_arithmetic_impl(header.clone(),&payload,MAX_GENERIC_WORK,false).unwrap();
-                    let packed_history_scalar=decode_arithmetic_reconstruction::<true,false,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
-                    let separate=decode_arithmetic_reconstruction::<true,true,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
-                    let byte_register=decode_arithmetic_reconstruction::<true,true,true,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
-                    let aligned_history=decode_arithmetic_reconstruction::<true,true,true,true,true>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
-                    let previous_history=decode_arithmetic_reconstruction::<true,true,true,true,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let packed_history_scalar=decode_arithmetic_reconstruction::<true,false,false,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let separate=decode_arithmetic_reconstruction::<true,true,false,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let byte_register=decode_arithmetic_reconstruction::<true,true,true,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let aligned_history=decode_arithmetic_reconstruction::<true,true,true,true,true,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let previous_history=decode_arithmetic_reconstruction::<true,true,true,true,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let streamed=decode_arithmetic_reconstruction::<true,true,true,true,true,true>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    assert_eq!(a,streamed);
                     assert_eq!(a,previous_history);
                     assert_eq!(a,aligned_history);
                     assert_eq!(a,byte_register);
