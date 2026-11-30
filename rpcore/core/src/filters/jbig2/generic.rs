@@ -309,7 +309,9 @@ fn decode_arithmetic_body(header:GenericHeader,payload:&[u8],work_limit:u64)->Re
     decode_arithmetic_impl(header,payload,work_limit,true)
 }
 fn decode_arithmetic_impl(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
-    decode_arithmetic_reconstruction::<true,true,true,true,false>(header,payload,work_limit,use_rolling)
+    // Aligned packed history avoids repeated coordinate arithmetic; the
+    // canonical row padding and bounded byte index preserve edge semantics.
+    decode_arithmetic_reconstruction::<true,true,true,true,true>(header,payload,work_limit,use_rolling)
 }
 fn decode_arithmetic_reconstruction<const PACKED:bool,const PREFETCH:bool,const COMBINED:bool,const ROW_REGISTER:bool,const BYTE_HISTORY:bool>(header:GenericHeader,payload:&[u8],work_limit:u64,use_rolling:bool)->Result<DecodedGeneric>{
     use super::qm::{Context,Decoder};
@@ -620,6 +622,8 @@ mod tests{
                     let separate=decode_arithmetic_reconstruction::<true,true,false,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
                     let byte_register=decode_arithmetic_reconstruction::<true,true,true,false,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
                     let aligned_history=decode_arithmetic_reconstruction::<true,true,true,true,true>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    let previous_history=decode_arithmetic_reconstruction::<true,true,true,true,false>(header.clone(),&payload,MAX_GENERIC_WORK,true).unwrap();
+                    assert_eq!(a,previous_history);
                     assert_eq!(a,aligned_history);
                     assert_eq!(a,byte_register);
                     assert_eq!(a,separate);
